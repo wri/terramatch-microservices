@@ -35,6 +35,7 @@ import { IndicatorsProcessor } from "./indicators/indicators.processor";
 import { ClippingProcessor } from "./polygon-clipping/polygon-clipping.processor";
 import { GEOJSON_EXPORT_QUEUE, GeoJsonExportProcessor } from "./geojson-export/geojson-export.processor";
 import { GeoJsonExportService } from "./geojson-export/geojson-export.service";
+import { SitePolygonCsvExportService } from "./geojson-export/site-polygon-csv-export.service";
 import { TMGlobalFilter } from "@terramatch-microservices/common/util/tm-global-filter";
 import { ProjectPolygonsController } from "./project-polygons/project-polygons.controller";
 import { ProjectPolygonsService } from "./project-polygons/project-polygons.service";
@@ -47,6 +48,7 @@ import { PolygonAttributeDefinitionsService } from "./polygon-attribute-definiti
 import { ResearchTreeCountsController } from "./research-tree-counts/research-tree-counts.controller";
 import { ResearchTreeCountsService } from "./research-tree-counts/research-tree-counts.service";
 import { ProjectsController } from "./projects/projects.controller";
+import { ProjectFilterOptionsService } from "./projects/project-filter-options.service";
 import { ProjectMapIndexService } from "./projects/project-map-index.service";
 
 const IS_REPL = process.env["REPL"] === "true";
@@ -109,12 +111,14 @@ const IS_REPL = process.env["REPL"] === "true";
     VoronoiService,
     PolygonClippingService,
     GeoJsonExportService,
+    SitePolygonCsvExportService,
     ProjectPolygonsService,
     ProjectPolygonCreationService,
     ProjectPolygonGeometryService,
     AnrPlotGeometryService,
     PolygonAttributeDefinitionsService,
     ResearchTreeCountsService,
+    ProjectFilterOptionsService,
     ProjectMapIndexService,
 
     ...(IS_REPL

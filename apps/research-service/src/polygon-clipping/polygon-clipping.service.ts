@@ -592,6 +592,7 @@ export class PolygonClippingService {
     userFullName: string | null,
     source: string,
     isAdminSession = false,
+    canReviewPolygons = false,
     onProgress?: (progressMessage: string) => Promise<void>
   ): Promise<ClippedVersionResult[]> {
     if (polygonUuids.length === 0) {
@@ -612,7 +613,7 @@ export class PolygonClippingService {
       return [];
     }
     const clippedPolygonUuids = clippedResults.map(r => r.polyUuid);
-    const relatedPolygonUuids = await this.getRelatedPolygonUuids(clippedPolygonUuids);
+    const relatedPolygonUuids = await this.getRelatedPolygonUuids(polygonUuids);
 
     const baseSitePolygons = await SitePolygon.findAll({
       where: {
@@ -672,7 +673,9 @@ export class PolygonClippingService {
               userFullName,
               source,
               transaction,
-              isAdminSession
+              isAdminSession,
+              true,
+              canReviewPolygons
             );
 
             results.push({

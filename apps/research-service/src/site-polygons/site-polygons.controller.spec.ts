@@ -103,6 +103,7 @@ describe("SitePolygonsController", () => {
     filterPolygonUuids: jest.Mock;
     addSearch: jest.Mock;
     filterPlantStartRange: jest.Mock;
+    filterCalcAreaRange: jest.Mock;
     filterPractice: jest.Mock;
     filterDistr: jest.Mock;
     filterSubmissionCycle: jest.Mock;
@@ -132,6 +133,7 @@ describe("SitePolygonsController", () => {
       filterPolygonUuids: jest.fn().mockResolvedValue(undefined),
       addSearch: jest.fn().mockResolvedValue(undefined),
       filterPlantStartRange: jest.fn().mockReturnThis(),
+      filterCalcAreaRange: jest.fn().mockReturnThis(),
       filterPractice: jest.fn().mockReturnThis(),
       filterDistr: jest.fn().mockReturnThis(),
       filterSubmissionCycle: jest.fn().mockReturnThis(),
@@ -550,6 +552,8 @@ describe("SitePolygonsController", () => {
       await controller.findMany({
         plantStartFrom: from,
         plantStartTo: to,
+        calcAreaMin: 5,
+        calcAreaMax: 20,
         practice: ["tree-planting"],
         distr: ["partial", "full"],
         targetSys: ["mangrove", "urban-forest"],
@@ -560,6 +564,7 @@ describe("SitePolygonsController", () => {
       });
 
       expect(builder.filterPlantStartRange).toHaveBeenCalledWith(from, to);
+      expect(builder.filterCalcAreaRange).toHaveBeenCalledWith(5, 20);
       expect(builder.filterPractice).toHaveBeenCalledWith(["tree-planting"]);
       expect(builder.filterDistr).toHaveBeenCalledWith(["partial", "full"]);
       expect(builder.filterTargetSys).toHaveBeenCalledWith(["mangrove", "urban-forest"]);
@@ -1793,10 +1798,32 @@ describe("SitePolygonsController", () => {
         userId: 1,
         source: "terramatch",
         userFullName: "Test User",
-        isAdminSession: false
+        isAdminSession: false,
+        canReviewPolygons: false
       });
       const serialized = serialize(result);
       expect(serialized.data).toBeDefined();
+    });
+
+    it("should pass the reviewer flag to the versioning job", async () => {
+      policyService.authorize.mockResolvedValue(undefined);
+      jest.spyOn(Site, "findOne").mockResolvedValue(await SiteFactory.build({ uuid: "site-uuid", name: "Test Site" }));
+      const user = await UserFactory.build({ firstName: "Test", lastName: "User", roles: ["admin-super"] });
+      user.getSourceFromRoles = jest.fn().mockReturnValue("terramatch");
+      jest.spyOn(User, "findByPk").mockResolvedValue(user);
+      geometryFileProcessingService.parseGeometryFile.mockResolvedValue(createGeoJSON());
+      jest.spyOn(DelayedJob, "create").mockResolvedValue({ id: 1, uuid: "job-uuid" } as DelayedJob);
+      geometryUploadQueue.add.mockResolvedValue({} as Job);
+
+      const file = { originalname: "test.geojson", buffer: Buffer.from("{}") } as Express.Multer.File;
+      const payload = { data: { type: "sitePolygons", attributes: { siteId: "site-uuid" } } };
+
+      await controller.uploadGeometryFileWithVersions(file, payload as GeometryUploadRequestDto);
+
+      expect(geometryUploadQueue.add).toHaveBeenCalledWith(
+        "geometryUploadWithVersions",
+        expect.objectContaining({ canReviewPolygons: true })
+      );
     });
   });
 
@@ -1851,11 +1878,40 @@ describe("SitePolygonsController", () => {
         1,
         user.fullName,
         "terramatch",
+        false,
         false
       );
       expect(sitePolygonService.loadAssociationDtos).toHaveBeenCalledWith([newVersion], true);
       const serialized = serialize(result);
       expect(serialized.data).toBeDefined();
+    });
+
+    it("should pass the reviewer flag when creating a version from an uploaded file", async () => {
+      policyService.authorize.mockResolvedValue(undefined);
+      const user = await UserFactory.build({ firstName: "Test", lastName: "User", roles: ["admin-super"] });
+      user.getSourceFromRoles = jest.fn().mockReturnValue("terramatch");
+      jest.spyOn(User, "findByPk").mockResolvedValue(user);
+
+      const newVersion = await SitePolygonFactory.build({ uuid: "new-version-uuid", id: 123 });
+      sitePolygonCreationService.uploadVersionFromFile.mockResolvedValue(newVersion);
+      sitePolygonService.loadAssociationDtos.mockResolvedValue({ [newVersion.id]: {} });
+      sitePolygonService.buildLightDto.mockResolvedValue(new SitePolygonLightDto(newVersion, []));
+
+      const file = { originalname: "test.geojson", buffer: Buffer.from("{}") } as Express.Multer.File;
+      const payload = { data: { type: "sitePolygons", attributes: { siteId: "site-uuid" } } };
+
+      await controller.uploadVersionForSitePolygon("base-uuid", file, payload as GeometryUploadRequestDto);
+
+      expect(sitePolygonCreationService.uploadVersionFromFile).toHaveBeenCalledWith(
+        file,
+        "base-uuid",
+        "site-uuid",
+        1,
+        user.fullName,
+        "terramatch",
+        true,
+        true
+      );
     });
   });
 
@@ -2282,7 +2338,8 @@ describe("SitePolygonsController", () => {
         geoJsonExportQueue,
         { projectUuids: ["project-uuid"] },
         "Project",
-        "project"
+        "project",
+        "geojson"
       );
       expect((result.data as Resource).id).toBe(delayedJob.uuid);
     });
@@ -2303,6 +2360,28 @@ describe("SitePolygonsController", () => {
 
       await expect(controller.createGeoJsonExport(payload)).rejects.toThrow(BadRequestException);
       expect(queueExport).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("createGeoJsonExport with format", () => {
+    const payload = {
+      data: { type: "geojsonExports", attributes: { siteUuids: ["site-uuid"], format: "csv" } }
+    } as GeoJsonExportBodyDto;
+
+    it("queues a csv export for the scope when the format is csv", async () => {
+      policyService.authorize.mockResolvedValue(undefined);
+      geoJsonExportService.getExportTarget.mockResolvedValue({ entityName: "Site", entityType: "site" });
+      const delayedJob = await DelayedJob.create({ name: "Polygon Export" });
+      const queueExport = jest
+        .spyOn(GeoJsonExportProcessor, "queueExport")
+        .mockResolvedValue(buildDelayedJobResponse(delayedJob));
+
+      const result = serialize(await controller.createGeoJsonExport(payload));
+
+      expect(policyService.authorize).toHaveBeenCalledWith("read", SitePolygon);
+      expect(geoJsonExportService.getExportTarget).toHaveBeenCalledWith({ siteUuids: ["site-uuid"] });
+      expect(queueExport).toHaveBeenCalledWith(geoJsonExportQueue, { siteUuids: ["site-uuid"] }, "Site", "site", "csv");
+      expect((result.data as Resource).id).toBe(delayedJob.uuid);
     });
   });
 
@@ -2733,6 +2812,8 @@ describe("SitePolygonsController", () => {
     const summaryDto = new SitePolygonSummaryDto({
       sumNumTrees: 15,
       sumCalcArea: 3.5,
+      minCalcArea: 1.25,
+      maxCalcArea: 2.25,
       totalPolygons: 2,
       countByStatus: {
         draft: 1,
@@ -2770,6 +2851,8 @@ describe("SitePolygonsController", () => {
         expect(result.data.attributes).toEqual({
           sumNumTrees: 15,
           sumCalcArea: 3.5,
+          minCalcArea: 1.25,
+          maxCalcArea: 2.25,
           totalPolygons: 2,
           countByStatus: {
             draft: 1,

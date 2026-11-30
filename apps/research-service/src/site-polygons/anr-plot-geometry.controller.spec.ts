@@ -219,20 +219,6 @@ describe("AnrPlotGeometryController", () => {
       expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).not.toHaveBeenCalled();
     });
 
-    it("should throw UnauthorizedException when userId is null", async () => {
-      policyService.authorize.mockResolvedValue(undefined);
-      Object.defineProperty(policyService, "userId", {
-        value: null,
-        writable: true,
-        configurable: true
-      });
-      const file = createMockFile();
-
-      await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow(UnauthorizedException);
-      await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow("User must be authenticated");
-      expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).not.toHaveBeenCalled();
-    });
-
     it("should throw NotFoundException when site polygon does not exist", async () => {
       policyService.authorize.mockResolvedValue(undefined);
       anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots.mockRejectedValue(

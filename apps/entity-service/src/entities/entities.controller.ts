@@ -247,6 +247,7 @@ export class EntitiesController {
     const processor = this.entitiesService.createEntityProcessor(entity);
     const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
     await processor.addProjectsMetaIndex(document, query);
+    return document;
   }
 
   @Get(":entity/fuzzySearch")

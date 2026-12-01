@@ -85,6 +85,7 @@ export const generateSrpReports = withoutSqlLogs(async ({ dryRun = true }: Gener
         taskId,
         frameworkKey: PPC,
         projectId: project.id,
+        title: "",
         status: DUE,
         dueAt: DUE_AT,
         year: REPORT_YEAR

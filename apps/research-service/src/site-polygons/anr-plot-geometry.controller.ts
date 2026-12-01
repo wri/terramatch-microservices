@@ -47,11 +47,7 @@ export class AnrPlotGeometryController {
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
   async getPlotGeometry(@Param("sitePolygonUuid") sitePolygonUuid: string) {
-    const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
-
-    const plot = await this.anrPlotGeometryService.requirePlot(sitePolygon.id);
-
-    await this.policyService.authorize("read", plot);
+    const plot = await this.requireReadablePlot(sitePolygonUuid);
 
     const document = buildJsonApi(AnrPlotGeometryDto);
     return document.addData(sitePolygonUuid, new AnrPlotGeometryDto(plot, sitePolygonUuid));
@@ -70,11 +66,7 @@ export class AnrPlotGeometryController {
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
   async getPlotGeometryGeoJson(@Param("sitePolygonUuid") sitePolygonUuid: string) {
-    const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
-
-    const plot = await this.anrPlotGeometryService.requirePlot(sitePolygon.id);
-
-    await this.policyService.authorize("read", plot);
+    const plot = await this.requireReadablePlot(sitePolygonUuid);
 
     const featureCollection = plot.geojson as unknown as FeatureCollection;
     const document = buildJsonApi(GeoJsonExportDto);
@@ -142,5 +134,15 @@ export class AnrPlotGeometryController {
     await this.anrPlotGeometryService.deletePlot(sitePolygon.id);
 
     return buildDeletedResponse(getDtoType(AnrPlotGeometryDto), sitePolygonUuid);
+  }
+
+  private async requireReadablePlot(sitePolygonUuid: string) {
+    const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
+
+    const plot = await this.anrPlotGeometryService.requirePlot(sitePolygon.id);
+
+    await this.policyService.authorize("read", plot);
+
+    return plot;
   }
 }

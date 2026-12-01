@@ -10,6 +10,7 @@ import {
   Organisation,
   OrganisationJoinRequest,
   OwnershipStake,
+  Project,
   TreeSpecies,
   User
 } from "@terramatch-microservices/database/entities";
@@ -32,6 +33,7 @@ import { TreeSpeciesDto } from "@terramatch-microservices/common/dto/tree-specie
 import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
 import { CsvExportService } from "@terramatch-microservices/common/export/csv-export.service";
 import { ORGANISATION_CSV_COLUMNS } from "../exports/user-service-exports.processor";
+import { OrganisationFullDto } from "@terramatch-microservices/common/dto";
 
 @Injectable()
 export class OrganisationsService {
@@ -40,6 +42,12 @@ export class OrganisationsService {
     private readonly mediaService: MediaService,
     private readonly csvExportService: CsvExportService
   ) {}
+
+  /** The full DTO of a single organisation, with the number of its projects. */
+  async getFullDto(organisation: Organisation) {
+    const totalProjects = await Project.count({ where: { organisationId: organisation.id } });
+    return new OrganisationFullDto(organisation, { totalProjects });
+  }
 
   async findMany(query: OrganisationIndexQueryDto) {
     const builder = PaginatedQueryBuilder.forNumberPage(Organisation, query.page);

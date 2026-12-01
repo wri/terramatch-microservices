@@ -40,6 +40,11 @@ export class ProjectsMetaQueryDto extends IntersectionType(NumberPage) {
   @IsString({ each: true })
   frameworkKey?: string[];
 
+  @ApiProperty({ required: false, description: "Matches the projects of this organisation" })
+  @IsOptional()
+  @IsString()
+  organisationUuid?: string;
+
   @ApiProperty({ required: false, isArray: true, type: String, description: "Matches level 0 country codes" })
   @IsOptional()
   @IsArray()

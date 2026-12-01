@@ -38,9 +38,16 @@ export class OrganisationLightDto extends HybridSupportDto {
 export class OrganisationFullDto extends OrganisationLightDto {
   constructor(org: Organisation, props?: HybridSupportProps<OrganisationFullDto, Organisation>) {
     super();
-    const mergedProps = props != null ? { lightResource: false, ...props } : { lightResource: false };
-    populateDto<OrganisationFullDto, Organisation>(this, org, mergedProps);
+    populateDto<OrganisationFullDto, Organisation>(this, org, { lightResource: false, totalProjects: null, ...props });
   }
+
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description:
+      "The number of projects that belong to this organisation. Only set by the single organisation endpoint."
+  })
+  totalProjects: number | null;
 
   @ApiProperty()
   private: boolean;

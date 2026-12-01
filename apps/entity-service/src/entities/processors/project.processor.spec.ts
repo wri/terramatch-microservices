@@ -1166,6 +1166,17 @@ describe("ProjectProcessor", () => {
       expect(none.ids).toEqual([]);
     });
 
+    it("filters by organisation", async () => {
+      const organisation = await OrganisationFactory.create();
+      const mine = await createProject({ organisationId: organisation.id });
+      await createProject({ organisationId: (await OrganisationFactory.create()).id });
+
+      const { ids, index } = await getIndex({ organisationUuid: organisation.uuid });
+      expect(ids).toEqual([mine.uuid]);
+      expect(index).toMatchObject({ total: 1 });
+      expect((await getIndex({ organisationUuid: "missing" })).ids).toEqual([]);
+    });
+
     it("rejects users that can't read projects", async () => {
       await ProjectFactory.create();
       mockContextForUser(user);

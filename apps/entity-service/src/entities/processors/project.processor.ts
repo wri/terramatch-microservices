@@ -75,6 +75,7 @@ import {
 import { SiteProcessor } from "./site.processor";
 import { TrackingType } from "@terramatch-microservices/database/types/tracking";
 import { ModelCtor } from "sequelize-typescript";
+import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
 import {
   filteredProjectsSubquery,
   filteredReportsSubquery,
@@ -684,6 +685,10 @@ export class ProjectProcessor extends EntityProcessor<
     if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
     if (query.frameworkKey != null && query.frameworkKey.length > 0) {
       clauses.push({ frameworkKey: { [Op.in]: query.frameworkKey } });
+    }
+    if (query.organisationUuid != null) {
+      const organisationId = Subquery.select(Organisation, "id").eq("uuid", query.organisationUuid).literal;
+      clauses.push({ organisationId: { [Op.in]: organisationId } });
     }
     if (query.country != null && query.country.length > 0) {
       clauses.push({ [Op.or]: query.country.map(country => ({ id: { [Op.in]: Project.forCountry(country) } })) });

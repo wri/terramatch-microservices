@@ -48,6 +48,18 @@ describe("OrganisationsService", () => {
     jest.restoreAllMocks();
   });
 
+  describe("getFullDto", () => {
+    it("counts only the organisation's own projects", async () => {
+      const [organisation, withoutProjects, other] = await OrganisationFactory.createMany(3);
+      await ProjectFactory.createMany(2, { organisationId: organisation.id });
+      await ProjectFactory.create({ organisationId: other.id });
+
+      const dto = await service.getFullDto(organisation);
+      expect(dto).toMatchObject({ uuid: organisation.uuid, lightResource: false, totalProjects: 2 });
+      expect((await service.getFullDto(withoutProjects)).totalProjects).toBe(0);
+    });
+  });
+
   describe("exportCsv", () => {
     it("should write the organisation profile CSV to the response", async () => {
       const org = await OrganisationFactory.create({ name: "Green Growers" });

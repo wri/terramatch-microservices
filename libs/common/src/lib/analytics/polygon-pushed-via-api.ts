@@ -4,7 +4,7 @@ export type PolygonPushedViaApiParams = {
   entity_type: string;
   entity_id: string;
   polygon_id: string;
-  source: "api";
+  polygon_source: "api";
   partner_id: string;
 };
 
@@ -25,7 +25,7 @@ export const buildSitePolygonPushedViaApiParams = (sitePolygon: {
     entity_type: "site",
     entity_id: siteUuid,
     polygon_id: polygonUuid,
-    source: "api",
+    polygon_source: "api",
     partner_id: partnerName
   };
 };

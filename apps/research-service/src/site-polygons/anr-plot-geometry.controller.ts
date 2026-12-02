@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Logger,
   NotFoundException,
   Param,
@@ -12,7 +13,7 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { ApiOperation } from "@nestjs/swagger";
+import { ApiOperation, ApiResponse } from "@nestjs/swagger";
 import { buildDeletedResponse, buildJsonApi, getDtoType } from "@terramatch-microservices/common/util";
 import { ExceptionResponse, JsonApiResponse } from "@terramatch-microservices/common/decorators";
 import { JsonApiDeletedResponse } from "@terramatch-microservices/common/decorators/json-api-response.decorator";
@@ -71,6 +72,31 @@ export class AnrPlotGeometryController {
     const featureCollection = plot.geojson as unknown as FeatureCollection;
     const document = buildJsonApi(GeoJsonExportDto);
     return document.addData(sitePolygonUuid, new GeoJsonExportDto(featureCollection));
+  }
+
+  @Get("kml")
+  @ApiOperation({
+    operationId: "getAnrPlotGeometryKml",
+    summary: "Download ANR monitoring plot grid as KML",
+    description: `Returns the active ANR monitoring plot grid for the specified site polygon
+      as a KML file, converted from the stored GeoJSON. Each plot is a placemark named
+      "Plot <plotId>", with its plot attributes kept as extended data.`
+  })
+  @ApiResponse({
+    status: 200,
+    description: "KML file content",
+    content: { "application/vnd.google-earth.kml+xml": { schema: { type: "string" } } }
+  })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
+  @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
+  @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
+  @Header("Content-Type", "application/vnd.google-earth.kml+xml")
+  @Header("Content-Disposition", "attachment; filename=anr-plots.kml")
+  @Header("Access-Control-Expose-Headers", "Content-Disposition")
+  async getPlotGeometryKml(@Param("sitePolygonUuid") sitePolygonUuid: string): Promise<string> {
+    const plot = await this.requireReadablePlot(sitePolygonUuid);
+
+    return this.anrPlotGeometryService.buildPlotKml(plot.geojson as unknown as FeatureCollection);
   }
 
   @Put()

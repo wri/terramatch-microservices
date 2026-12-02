@@ -209,6 +209,42 @@ describe("AnrPlotGeometryController", () => {
     });
   });
 
+  describe("getPlotGeometryKml", () => {
+    it("should throw UnauthorizedException when policy does not authorize", async () => {
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+
+      await expect(controller.getPlotGeometryKml(sitePolygonUuid)).rejects.toThrow(UnauthorizedException);
+      expect(policyService.authorize).toHaveBeenCalledWith("read", mockPlot);
+      expect(anrPlotGeometryService.buildPlotKml).not.toHaveBeenCalled();
+    });
+
+    it("should throw NotFoundException when no plot exists", async () => {
+      anrPlotGeometryService.requirePlot.mockRejectedValue(new NotFoundException());
+
+      await expect(controller.getPlotGeometryKml(sitePolygonUuid)).rejects.toThrow(NotFoundException);
+      expect(policyService.authorize).not.toHaveBeenCalled();
+    });
+
+    it("should throw BadRequestException when the site polygon is not eligible", async () => {
+      anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots.mockRejectedValue(new BadRequestException());
+
+      await expect(controller.getPlotGeometryKml(sitePolygonUuid)).rejects.toThrow(BadRequestException);
+      expect(anrPlotGeometryService.requirePlot).not.toHaveBeenCalled();
+    });
+
+    it("should return the plot grid converted to KML", async () => {
+      policyService.authorize.mockResolvedValue(undefined);
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      anrPlotGeometryService.buildPlotKml.mockReturnValue("<kml></kml>");
+
+      const result = await controller.getPlotGeometryKml(sitePolygonUuid);
+
+      expect(anrPlotGeometryService.buildPlotKml).toHaveBeenCalledWith(mockPlot.geojson);
+      expect(result).toBe("<kml></kml>");
+    });
+  });
+
   describe("upsertPlotGeometry", () => {
     it("should throw UnauthorizedException when policy does not authorize", async () => {
       policyService.authorize.mockRejectedValue(new UnauthorizedException());

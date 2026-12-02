@@ -431,4 +431,16 @@ describe("AnrPlotGeometryService", () => {
       });
     });
   });
+
+  describe("buildPlotKml", () => {
+    it("should name each placemark after its plot and keep plot attributes", () => {
+      const kml = service.buildPlotKml(featureCollection);
+
+      expect(kml).toContain("<Placemark>");
+      expect(kml).toContain("<name>Plot 1</name>");
+      expect(kml).toContain('<Data name="plotId"><value>1</value></Data>');
+      expect(kml).toContain('<Data name="areaM2"><value>2</value></Data>');
+      expect(kml).toContain("<Polygon>");
+    });
+  });
 });

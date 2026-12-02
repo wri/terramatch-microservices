@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { FeatureCollection, Geometry } from "geojson";
 import { CreationAttributes } from "sequelize";
+import { toKML } from "@placemarkio/tokml";
 import { AnrPlotGeometry, SitePolygon } from "@terramatch-microservices/database/entities";
 import {
   POLYGON_APPROVED,
@@ -133,5 +134,15 @@ export class AnrPlotGeometryService {
 
   async deletePlot(sitePolygonId: number): Promise<void> {
     await AnrPlotGeometry.destroy({ where: { sitePolygonId } });
+  }
+
+  buildPlotKml(featureCollection: FeatureCollection): string {
+    return toKML({
+      ...featureCollection,
+      features: featureCollection.features.map(feature => ({
+        ...feature,
+        properties: { name: `Plot ${feature.properties?.plotId}`, ...feature.properties }
+      }))
+    });
   }
 }

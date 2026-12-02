@@ -1,4 +1,5 @@
-import { Aggregate, aggregateColumns, EntityProcessor, ExportAllOptions } from "./entity-processor";
+import { Aggregate, aggregateColumns, EntityProcessor, ExportAllOptions, FuzzySearchMatch } from "./entity-processor";
+import { FuzzySearchQueryBuilder } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import {
   Application,
   AuditStatus,
@@ -265,6 +266,34 @@ export class ProjectProcessor extends EntityProcessor<
 > {
   readonly LIGHT_DTO = ProjectLightDto;
   readonly FULL_DTO = ProjectFullDto;
+
+  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
+    const accessWhere = this.fuzzySearchAccessWhere();
+    if (accessWhere == null) return [];
+
+    const builder = new FuzzySearchQueryBuilder(Project, "name")
+      .matchAnywhere()
+      .attributes(["uuid", "name"])
+      .where(accessWhere);
+    const projects = await builder.execute(search);
+    return projects.map(project => ({ uuid: project.uuid, name: project.name }));
+  }
+
+  /** Limits a fuzzy search to the projects the current user may read, based on their permissions. */
+  private fuzzySearchAccessWhere(): WhereOptions<Project> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) {
+      return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    } else if (permissions?.includes("manage-own")) {
+      return { id: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) } };
+    } else if (permissions?.includes("projects-manage")) {
+      return { id: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) } };
+    }
+  }
 
   async findOne(uuid: string) {
     return await Project.findOne({

@@ -10,7 +10,7 @@ import {
   TreeSpecies
 } from "@terramatch-microservices/database/entities";
 import { NurseryFullDto, NurseryLightDto, NurseryMedia } from "../dto/nursery.dto";
-import { EntityProcessor, ExportAllOptions } from "./entity-processor";
+import { EntityProcessor, ExportAllOptions, FuzzySearchMatch } from "./entity-processor";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { col, fn, Includeable, Op, WhereOptions } from "sequelize";
 import {
@@ -35,6 +35,7 @@ import { TaskDue } from "@terramatch-microservices/database/constants/scheduled-
 import { Literal } from "sequelize/types/utils";
 import { ProgressTick } from "../entities.service";
 import { DRAFT } from "@terramatch-microservices/database/constants/status";
+import { FuzzySearchQueryBuilder } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 
 const SIMPLE_FILTERS: (keyof EntityQueryDto)[] = [
   "status",
@@ -89,6 +90,35 @@ export class NurseryProcessor extends EntityProcessor<
   NurseryFullDto,
   EntityUpdateAttributes
 > {
+  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
+    const accessWhere = this.fuzzySearchAccessWhere();
+    if (accessWhere == null) return [];
+
+    const builder = new FuzzySearchQueryBuilder(Nursery, "name")
+      .matchAnywhere()
+      .attributes(["uuid", "name"])
+      .where(accessWhere);
+
+    const records = await builder.execute(search);
+    return records.map(record => ({ uuid: record.uuid, name: record.name }));
+  }
+
+  /** Limits a fuzzy search to the nurseries the current user may read, based on their permissions. */
+  private fuzzySearchAccessWhere(): WhereOptions<Nursery> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) {
+      return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    } else if (permissions?.includes("manage-own")) {
+      return { projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) } };
+    } else if (permissions?.includes("projects-manage")) {
+      return { projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) } };
+    }
+  }
+
   readonly LIGHT_DTO = NurseryLightDto;
   readonly FULL_DTO = NurseryFullDto;
 

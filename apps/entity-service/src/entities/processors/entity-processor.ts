@@ -84,6 +84,8 @@ export type ExportAllOptions = {
   fileNamePrefix?: string;
 };
 
+export type FuzzySearchMatch = { uuid: string; name: string | null };
+
 export abstract class EntityProcessor<
   ModelType extends EntityModel,
   LightDto extends EntityDto,
@@ -187,11 +189,13 @@ export abstract class EntityProcessor<
     throw new BadRequestException("Projects meta is not supported for this entity type");
   }
 
-  /* istanbul ignore next */
-  async addFuzzySearchIndex(document: DocumentBuilder, search: string): Promise<void> {
+  /**
+   * The entities matching a fuzzy search, limited to the ones the current user may read. Processors that support
+   * fuzzy search override this; the rest reject the search.
+   */
+  async fuzzySearchMatches(_search: string): Promise<FuzzySearchMatch[]> {
     throw new BadRequestException("Search is not supported for this entity type");
   }
-  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   async delete(model: ModelType) {
     await Action.for(model).destroy();

@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Put,
+  Res,
   UnauthorizedException,
   UploadedFile,
   UseInterceptors
@@ -23,7 +24,9 @@ import { GeometryFileProcessingService } from "./geometry-file-processing.servic
 import { AnrPlotGeometryService } from "./anr-plot-geometry.service";
 import { AnrPlotGeometryDto } from "./dto/anr-plot-geometry.dto";
 import { GeoJsonExportDto } from "../geojson-export/dto/geojson-export.dto";
+import { streamZip } from "@terramatch-microservices/common/util/zip-stream";
 import { FeatureCollection } from "geojson";
+import { Response } from "express";
 import "multer";
 
 @Controller("research/v3/sitePolygons/:sitePolygonUuid/plotGeometry")
@@ -97,6 +100,35 @@ export class AnrPlotGeometryController {
     const plot = await this.requireReadablePlot(sitePolygonUuid);
 
     return this.anrPlotGeometryService.buildPlotKml(plot.geojson as unknown as FeatureCollection);
+  }
+
+  @Get("kmz")
+  @ApiOperation({
+    operationId: "getAnrPlotGeometryKmz",
+    summary: "Download ANR monitoring plot grid as KMZ",
+    description: `Returns the active ANR monitoring plot grid for the specified site polygon
+      as a KMZ file: the same KML as the kml endpoint, zipped as doc.kml.`
+  })
+  @ApiResponse({
+    status: 200,
+    description: "KMZ file content",
+    content: { "application/vnd.google-earth.kmz": { schema: { type: "string", format: "binary" } } }
+  })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
+  @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
+  @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
+  async getPlotGeometryKmz(@Param("sitePolygonUuid") sitePolygonUuid: string, @Res() response: Response) {
+    const plot = await this.requireReadablePlot(sitePolygonUuid);
+
+    const kml = this.anrPlotGeometryService.buildPlotKml(plot.geojson as unknown as FeatureCollection);
+    response.set({
+      "Content-Type": "application/vnd.google-earth.kmz",
+      "Content-Disposition": "attachment; filename=anr-plots.kmz",
+      "Access-Control-Expose-Headers": "Content-Disposition"
+    });
+    await streamZip(response, async archive => {
+      archive.append(kml, { name: "doc.kml" });
+    });
   }
 
   @Put()

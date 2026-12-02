@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  Header,
   Logger,
   NotFoundException,
   Param,
@@ -19,15 +18,36 @@ import { buildDeletedResponse, buildJsonApi, getDtoType } from "@terramatch-micr
 import { ExceptionResponse, JsonApiResponse } from "@terramatch-microservices/common/decorators";
 import { JsonApiDeletedResponse } from "@terramatch-microservices/common/decorators/json-api-response.decorator";
 import { PolicyService } from "@terramatch-microservices/common";
-import { AnrPlotGeometry } from "@terramatch-microservices/database/entities";
+import { AnrPlotGeometry, SitePolygon } from "@terramatch-microservices/database/entities";
 import { GeometryFileProcessingService } from "./geometry-file-processing.service";
 import { AnrPlotGeometryService } from "./anr-plot-geometry.service";
 import { AnrPlotGeometryDto } from "./dto/anr-plot-geometry.dto";
 import { GeoJsonExportDto } from "../geojson-export/dto/geojson-export.dto";
 import { streamZip } from "@terramatch-microservices/common/util/zip-stream";
+import { normalizedFileName } from "@terramatch-microservices/common/util/fileNames";
 import { FeatureCollection } from "geojson";
 import { Response } from "express";
+import { isEmpty } from "lodash";
 import "multer";
+
+const KML_CONTENT_TYPE = "application/vnd.google-earth.kml+xml";
+const KMZ_CONTENT_TYPE = "application/vnd.google-earth.kmz";
+
+const setPlotDownloadHeaders = (
+  response: Response,
+  { polyName }: SitePolygon,
+  sitePolygonUuid: string,
+  contentType: string,
+  extension: string
+) => {
+  const name = polyName?.trim() ?? "";
+  const fileName = normalizedFileName(`${isEmpty(name) ? sitePolygonUuid : name} ANR plots`, extension);
+  response.set({
+    "Content-Type": contentType,
+    "Content-Disposition": `attachment; filename="${encodeURIComponent(fileName)}"`,
+    "Access-Control-Expose-Headers": "Content-Disposition"
+  });
+};
 
 @Controller("research/v3/sitePolygons/:sitePolygonUuid/plotGeometry")
 export class AnrPlotGeometryController {
@@ -51,7 +71,7 @@ export class AnrPlotGeometryController {
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
   async getPlotGeometry(@Param("sitePolygonUuid") sitePolygonUuid: string) {
-    const plot = await this.requireReadablePlot(sitePolygonUuid);
+    const { plot } = await this.requireReadablePlot(sitePolygonUuid);
 
     const document = buildJsonApi(AnrPlotGeometryDto);
     return document.addData(sitePolygonUuid, new AnrPlotGeometryDto(plot, sitePolygonUuid));
@@ -70,7 +90,7 @@ export class AnrPlotGeometryController {
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
   async getPlotGeometryGeoJson(@Param("sitePolygonUuid") sitePolygonUuid: string) {
-    const plot = await this.requireReadablePlot(sitePolygonUuid);
+    const { plot } = await this.requireReadablePlot(sitePolygonUuid);
 
     const featureCollection = plot.geojson as unknown as FeatureCollection;
     const document = buildJsonApi(GeoJsonExportDto);
@@ -88,18 +108,17 @@ export class AnrPlotGeometryController {
   @ApiResponse({
     status: 200,
     description: "KML file content",
-    content: { "application/vnd.google-earth.kml+xml": { schema: { type: "string" } } }
+    content: { [KML_CONTENT_TYPE]: { schema: { type: "string" } } }
   })
   @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
-  @Header("Content-Type", "application/vnd.google-earth.kml+xml")
-  @Header("Content-Disposition", "attachment; filename=anr-plots.kml")
-  @Header("Access-Control-Expose-Headers", "Content-Disposition")
-  async getPlotGeometryKml(@Param("sitePolygonUuid") sitePolygonUuid: string): Promise<string> {
-    const plot = await this.requireReadablePlot(sitePolygonUuid);
+  async getPlotGeometryKml(@Param("sitePolygonUuid") sitePolygonUuid: string, @Res() response: Response) {
+    const { sitePolygon, plot } = await this.requireReadablePlot(sitePolygonUuid);
 
-    return this.anrPlotGeometryService.buildPlotKml(plot.geojson as unknown as FeatureCollection);
+    const kml = this.anrPlotGeometryService.buildPlotKml(plot);
+    setPlotDownloadHeaders(response, sitePolygon, sitePolygonUuid, KML_CONTENT_TYPE, ".kml");
+    response.send(kml);
   }
 
   @Get("kmz")
@@ -112,20 +131,16 @@ export class AnrPlotGeometryController {
   @ApiResponse({
     status: 200,
     description: "KMZ file content",
-    content: { "application/vnd.google-earth.kmz": { schema: { type: "string", format: "binary" } } }
+    content: { [KMZ_CONTENT_TYPE]: { schema: { type: "string", format: "binary" } } }
   })
   @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
   async getPlotGeometryKmz(@Param("sitePolygonUuid") sitePolygonUuid: string, @Res() response: Response) {
-    const plot = await this.requireReadablePlot(sitePolygonUuid);
+    const { sitePolygon, plot } = await this.requireReadablePlot(sitePolygonUuid);
 
-    const kml = this.anrPlotGeometryService.buildPlotKml(plot.geojson as unknown as FeatureCollection);
-    response.set({
-      "Content-Type": "application/vnd.google-earth.kmz",
-      "Content-Disposition": "attachment; filename=anr-plots.kmz",
-      "Access-Control-Expose-Headers": "Content-Disposition"
-    });
+    const kml = this.anrPlotGeometryService.buildPlotKml(plot);
+    setPlotDownloadHeaders(response, sitePolygon, sitePolygonUuid, KMZ_CONTENT_TYPE, ".kmz");
     await streamZip(response, async archive => {
       archive.append(kml, { name: "doc.kml" });
     });
@@ -201,6 +216,6 @@ export class AnrPlotGeometryController {
 
     await this.policyService.authorize("read", plot);
 
-    return plot;
+    return { sitePolygon, plot };
   }
 }

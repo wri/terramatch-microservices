@@ -90,7 +90,7 @@ export class AnrPlotGeometryService {
   async requireSitePolygonEligibleForAnrPlots(sitePolygonUuid: string): Promise<SitePolygon> {
     const sitePolygon = await SitePolygon.findOne({
       where: { uuid: sitePolygonUuid },
-      attributes: ["id", "status", "practice"]
+      attributes: ["id", "status", "practice", "polyName"]
     });
     if (sitePolygon == null) {
       throw new NotFoundException(`Site polygon not found: ${sitePolygonUuid}`);
@@ -136,7 +136,8 @@ export class AnrPlotGeometryService {
     await AnrPlotGeometry.destroy({ where: { sitePolygonId } });
   }
 
-  buildPlotKml(featureCollection: FeatureCollection): string {
+  buildPlotKml(plot: AnrPlotGeometry): string {
+    const featureCollection = plot.geojson as FeatureCollection;
     return toKML({
       ...featureCollection,
       features: featureCollection.features.map(feature => ({

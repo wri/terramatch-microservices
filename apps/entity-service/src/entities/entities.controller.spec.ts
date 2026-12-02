@@ -178,10 +178,10 @@ describe("EntitiesController", () => {
   });
 
   describe("entityFuzzySearch", () => {
-    it("should add the search results index to the document", async () => {
-      const addFuzzySearchIndex = jest.spyOn(processor, "addFuzzySearchIndex").mockResolvedValue();
+    it("should add the search results to the document", async () => {
+      entitiesService().addFuzzySearchResults.mockResolvedValue();
       const result = serialize(await controller.entityFuzzySearch({ entity: "sites" }, { search: "fore" }));
-      expect(addFuzzySearchIndex).toHaveBeenCalledWith(expect.anything(), "fore");
+      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(expect.anything(), "sites", "fore");
       expect(result.meta.resourceType).toBe("entitySearchResults");
     });
   });

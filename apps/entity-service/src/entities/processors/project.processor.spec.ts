@@ -89,7 +89,7 @@ describe("ProjectProcessor", () => {
   });
 
   afterEach(async () => {
-    jest.resetAllMocks();
+    jest.restoreAllMocks();
   });
 
   describe("findMany", () => {
@@ -1987,6 +1987,46 @@ describe("ProjectProcessor", () => {
       );
       expect(createSpy).toHaveBeenCalledTimes(3);
       expect(mockSubProcessor.exportMedia).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("returns the projects in the user's frameworks containing the search", async () => {
+      setMockedPermissions("framework-hbf");
+      await ProjectFactory.create({ frameworkKey: "hbf", name: "Zephyr Project" });
+      await ProjectFactory.create({ frameworkKey: "ppc", name: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Project"]);
+    });
+
+    it("returns only the projects the user belongs to for manage-own", async () => {
+      const user = await UserFactory.create();
+      const project = await ProjectFactory.create({ name: "Zephyr Mine" });
+      await ProjectUserFactory.create({ userId: user.id, projectId: project.id });
+      await ProjectFactory.create({ name: "Zephyr Theirs" });
+      mockContextForUser(user, "manage-own");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("returns only the projects the user manages for projects-manage", async () => {
+      const user = await UserFactory.create();
+      const project = await ProjectFactory.create({ name: "Zephyr Managed" });
+      await ProjectUserFactory.create({ userId: user.id, projectId: project.id, isManaging: true });
+      await ProjectFactory.create({ name: "Zephyr Unmanaged" });
+      mockContextForUser(user, "projects-manage");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Managed"]);
+    });
+
+    it("returns nothing when no permission scopes the search", async () => {
+      await ProjectFactory.create({ name: "Zephyr Project" });
+      setMockedPermissions();
+
+      expect(await processor.fuzzySearchMatches("zephyr")).toEqual([]);
     });
   });
 });

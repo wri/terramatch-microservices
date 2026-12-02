@@ -105,16 +105,15 @@ export class AnrPlotGeometryController {
   ) {
     await this.policyService.authorize("create", AnrPlotGeometry);
 
-    const userId = this.policyService.userId;
-    if (userId == null) {
-      throw new UnauthorizedException("User must be authenticated");
-    }
-
     const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
 
     const featureCollection = await this.geometryFileProcessingService.parseGeometryFile(file);
 
-    const plot = await this.anrPlotGeometryService.upsertPlot(sitePolygon.id, featureCollection, userId);
+    const plot = await this.anrPlotGeometryService.upsertPlot(
+      sitePolygon.id,
+      featureCollection,
+      this.policyService.userId as number
+    );
 
     const document = buildJsonApi(AnrPlotGeometryDto);
     return document.addData(sitePolygonUuid, new AnrPlotGeometryDto(plot, sitePolygonUuid));

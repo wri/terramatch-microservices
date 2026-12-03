@@ -20,6 +20,18 @@ import { col, fn, Op } from "sequelize";
 import { assertValidRoleCombination } from "@terramatch-microservices/database/constants/permissions";
 import { UserQueryDto } from "./dto/user-query.dto";
 import { UserUpdateAttributes } from "./dto/user-update.dto";
+import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
+
+// Users changing their own password must prove they know the current one. Admins setting another
+// user's password are not held to this.
+const assertCurrentPassword = async ({ password }: User, currentPassword: string | undefined) => {
+  if (currentPassword == null) {
+    throw new BadRequestException("currentPassword is required to change your password");
+  }
+  if (password == null || !(await bcrypt.compare(currentPassword, password))) {
+    throw new BadRequestException("currentPassword is incorrect");
+  }
+};
 
 @Injectable()
 export class UsersService {
@@ -154,6 +166,9 @@ export class UsersService {
   }
 
   async update(user: User, update: UserUpdateAttributes) {
+    if (update.password != null && user.id === UserContext.authenticatedUserId) {
+      await assertCurrentPassword(user, update.currentPassword);
+    }
     if (update.roles != null) {
       assertValidRoleCombination(update.roles);
     }
@@ -169,6 +184,13 @@ export class UsersService {
       frameworkEntities = await Framework.findAll({ where: { slug: update.directFrameworks } });
       if (frameworkEntities.length !== update.directFrameworks.length) {
         throw new BadRequestException("One or more frameworks not found");
+      }
+    }
+    const newEmailAddress = update.emailAddress !== user.emailAddress ? update.emailAddress : null;
+    if (newEmailAddress != null) {
+      const inUse = (await User.count({ where: { emailAddress: newEmailAddress, id: { [Op.ne]: user.id } } })) > 0;
+      if (inUse) {
+        throw new BadRequestException("Email address is already in use");
       }
     }
 

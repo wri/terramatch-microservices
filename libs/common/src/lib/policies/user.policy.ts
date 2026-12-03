@@ -4,13 +4,19 @@ import { UserPermissionsPolicy } from "./user-permissions.policy";
 export class UserPolicy extends UserPermissionsPolicy {
   async addRules() {
     if (this.permissions.includes("users-manage")) {
-      this.builder.can(["read", "readAll", "create", "update", "verify", "delete"], User);
+      this.builder.can(["read", "readAll", "create", "update", "updateAccess", "verify", "delete"], User);
+    }
+
+    if (this.permissions.includes("users-access-manage")) {
+      this.builder.can("updateRoles", User);
     }
 
     if (await this.isVerifiedAdmin()) {
       this.builder.can(["readAll", "update", "verify", "delete"], User);
     }
 
+    // Users may update their own profile, but not the attributes that control their access: changing
+    // frameworks or organisation requires "updateAccess", and changing roles requires "updateRoles".
     this.builder.can(["read", "update", "verify"], User, { id: this.userId });
   }
 

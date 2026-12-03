@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { Test, TestingModule } from "@nestjs/testing";
-import { UsersController } from "./users.controller";
+import { UPDATE_VALIDATION_PIPE, UsersController } from "./users.controller";
+import { UserUpdateBody } from "./dto/user-update.dto";
 import { PolicyService } from "@terramatch-microservices/common";
 import { createMock, DeepMocked } from "@golevelup/ts-jest";
 import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
@@ -266,6 +267,84 @@ describe("UsersController", () => {
       expect((result.data as Resource).attributes.locale).toEqual("es-MX");
       await user.reload();
       expect(user.locale).toEqual("es-MX");
+    });
+
+    describe("access attributes", () => {
+      const makeBody = (uuid: string, attributes: object) => ({ data: { id: uuid, type: "users", attributes } });
+
+      const denyAction = (deniedAction: string) =>
+        policyService.authorize.mockImplementation(async action => {
+          if (action === deniedAction) throw new UnauthorizedException();
+        });
+
+      it.each([{ directFrameworks: ["ppc"] }, { organisationUuid: null }])(
+        "requires updateAccess to change %o",
+        async attributes => {
+          denyAction("updateAccess");
+          const user = await UserFactory.create();
+          await expect(controller.update(user.uuid!, makeBody(user.uuid!, attributes))).rejects.toThrow(
+            UnauthorizedException
+          );
+        }
+      );
+
+      it("requires updateRoles to change roles", async () => {
+        denyAction("updateRoles");
+        const user = await UserFactory.create({ roles: ["project-developer"] });
+        await expect(controller.update(user.uuid!, makeBody(user.uuid!, { roles: ["admin-super"] }))).rejects.toThrow(
+          UnauthorizedException
+        );
+        await user.reload();
+        expect(user.roles).toEqual(["project-developer"]);
+      });
+
+      it("does not require updateRoles when the roles are unchanged", async () => {
+        denyAction("updateRoles");
+        const user = await UserFactory.create({ roles: ["project-developer"] });
+        await controller.update(
+          user.uuid!,
+          makeBody(user.uuid!, { roles: ["project-developer"], firstName: "Changed" })
+        );
+        expect(policyService.authorize).not.toHaveBeenCalledWith("updateRoles", expect.anything());
+        await user.reload();
+        expect(user.firstName).toEqual("Changed");
+      });
+
+      it("does not require updateAccess or updateRoles to change profile attributes", async () => {
+        policyService.authorize.mockResolvedValue(undefined);
+        const user = await UserFactory.create();
+        await controller.update(user.uuid!, makeBody(user.uuid!, { firstName: "Changed" }));
+        expect(policyService.authorize).not.toHaveBeenCalledWith("updateAccess", expect.anything());
+        expect(policyService.authorize).not.toHaveBeenCalledWith("updateRoles", expect.anything());
+        await user.reload();
+        expect(user.firstName).toEqual("Changed");
+      });
+    });
+
+    describe("body validation", () => {
+      const validate = (attributes: object) =>
+        UPDATE_VALIDATION_PIPE.transform(
+          { data: { id: "8b3c7c06-1c4b-4a3e-9c1e-0e7d4b2f6a11", type: "users", attributes } },
+          { type: "body", metatype: UserUpdateBody }
+        );
+
+      it("accepts declared attributes", async () => {
+        await expect(
+          validate({ firstName: "New", password: "New-pass1", currentPassword: "x" })
+        ).resolves.toBeDefined();
+      });
+
+      it("rejects attributes that are not declared on the DTO", async () => {
+        await expect(validate({ firstName: "New", isAdmin: true })).rejects.toThrow(BadRequestException);
+        await expect(validate({ emailAddressVerifiedAt: "2026-01-01" })).rejects.toThrow(BadRequestException);
+      });
+
+      it.each(["Short1", "alllowercase1", "ALLUPPERCASE1", "NoNumbersHere"])(
+        "rejects a password that doesn't meet the requirements (%s)",
+        async password => {
+          await expect(validate({ password })).rejects.toThrow(BadRequestException);
+        }
+      );
     });
 
     it("does not change the locale if it's missing in the update request", async () => {

@@ -62,6 +62,30 @@ describe("UserPolicy", () => {
     await expectCan(service, "update", await UserFactory.build({ id: 123 }));
   });
 
+  it("allows updating access attributes of any user as admin", async () => {
+    mockUserContext({ userId: 123, permissions: ["users-manage"] });
+    await expectCan(service, "updateAccess", await UserFactory.build({ id: 123 }));
+    await expectCan(service, "updateAccess", new User());
+  });
+
+  it("disallows updating access attributes of own user as non-admin", async () => {
+    await expectCannot(service, "updateAccess", await UserFactory.build({ id: 123 }));
+  });
+
+  it("allows updating roles with users-access-manage", async () => {
+    mockUserContext({ userId: 123, permissions: ["users-manage", "users-access-manage"] });
+    await expectCan(service, "updateRoles", new User());
+  });
+
+  it("disallows updating roles with only users-manage", async () => {
+    mockUserContext({ userId: 123, permissions: ["users-manage"] });
+    await expectCannot(service, "updateRoles", new User());
+  });
+
+  it("disallows updating own roles as non-admin", async () => {
+    await expectCannot(service, "updateRoles", await UserFactory.build({ id: 123 }));
+  });
+
   it("allows verify any user with users-manage", async () => {
     mockUserContext({ userId: 123, permissions: ["users-manage"] });
     await expectCan(service, "verify", new User());
@@ -83,6 +107,16 @@ describe("UserPolicy", () => {
     jest.spyOn(User, "findOne").mockResolvedValue(verifiedAdminUser);
 
     await expectCan(service, "verify", new User());
+  });
+
+  it("disallows updating access attributes for verified admin without users-manage", async () => {
+    const verifiedAdminUser = new User();
+    (verifiedAdminUser as unknown as { emailAddressVerifiedAt: Date | null }).emailAddressVerifiedAt = new Date();
+    verifiedAdminUser.roles = ["admin-terrafund"];
+
+    jest.spyOn(User, "findOne").mockResolvedValue(verifiedAdminUser);
+
+    await expectCannot(service, "updateAccess", new User());
   });
 
   it("allows reading all users for verified admin without users-manage", async () => {

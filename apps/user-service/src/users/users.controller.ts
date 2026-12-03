@@ -11,7 +11,8 @@ import {
   Patch,
   Post,
   Query,
-  UnauthorizedException
+  UnauthorizedException,
+  ValidationPipe
 } from "@nestjs/common";
 import { OrganisationJoinRequest, User } from "@terramatch-microservices/database/entities";
 import { PolicyService } from "@terramatch-microservices/common";
@@ -43,6 +44,7 @@ import { SendLoginDetailsResponseDto } from "../auth/dto/verification-user-respo
 import { SendLoginDetailsRequestDto } from "../auth/dto/send-login-details.dto";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
 import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
+import { xor } from "lodash";
 import { UserTaskDto } from "@terramatch-microservices/common/dto/user-task.dto";
 import { NotificationDto } from "@terramatch-microservices/common/dto/notification.dto";
 import {
@@ -69,6 +71,17 @@ const USER_RESPONSE_SHAPE = {
   },
   included: [OrganisationLightDto]
 };
+
+// Attributes that control what a user has access to; changing them requires the "updateAccess" policy action.
+const ACCESS_ATTRIBUTES = ["directFrameworks", "organisationUuid"] as const;
+
+// Rejects any attribute not declared on the update DTO so that a client can't set fields it doesn't own.
+export const UPDATE_VALIDATION_PIPE = new ValidationPipe({
+  whitelist: true,
+  forbidNonWhitelisted: true,
+  transform: true,
+  transformOptions: { enableImplicitConversion: true, exposeDefaultValues: true }
+});
 
 @ApiExtraModels(UserTaskDto, NotificationDto, Roles, Frameworks)
 @Controller("users/v3/users")
@@ -125,7 +138,7 @@ export class UsersController {
   @ExceptionResponse(UnauthorizedException, { description: "Authorization failed" })
   @ExceptionResponse(NotFoundException, { description: "User with that ID not found" })
   @ExceptionResponse(BadRequestException, { description: "Something is malformed about the request" })
-  async update(@Param("uuid") uuid: string, @Body() updatePayload: UserUpdateBody) {
+  async update(@Param("uuid") uuid: string, @Body(UPDATE_VALIDATION_PIPE) updatePayload: UserUpdateBody) {
     if (uuid !== updatePayload.data.id) {
       throw new BadRequestException("Path uuid and payload id do not match");
     }
@@ -137,8 +150,17 @@ export class UsersController {
     if (user == null) throw new NotFoundException();
 
     await this.policyService.authorize("update", user);
+    const { attributes } = updatePayload.data;
+    // An explicit null is a change (e.g. clearing the organisation), so only absent attributes are skipped.
+    if (ACCESS_ATTRIBUTES.some(key => attributes[key] !== undefined)) {
+      await this.policyService.authorize("updateAccess", user);
+    }
+    // The admin edit form always sends the user's current roles, so only an actual change requires "updateRoles".
+    if (attributes.roles != null && xor(attributes.roles, user.roles).length > 0) {
+      await this.policyService.authorize("updateRoles", user);
+    }
 
-    const updatedUser = await this.usersService.update(user, updatePayload.data.attributes);
+    const updatedUser = await this.usersService.update(user, attributes);
 
     return await this.addUserResource(buildJsonApi(UserDto), updatedUser as User);
   }

@@ -19,6 +19,7 @@ import { UserUpdateAttributes } from "./dto/user-update.dto";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { SendLoginDetailsEmail } from "@terramatch-microservices/common/email/send-login-details.email";
+import { mockUserContext } from "@terramatch-microservices/common/util/testing";
 
 describe("UsersService", () => {
   let service: UsersService;
@@ -347,6 +348,31 @@ describe("UsersService", () => {
       return user as unknown as User;
     };
 
+    beforeEach(() => {
+      jest.spyOn(User, "count").mockResolvedValue(0);
+    });
+
+    it("should reject an email address that belongs to another user", async () => {
+      const user = createUserMock();
+      jest.spyOn(User, "count").mockResolvedValue(1);
+
+      await expect(service.update(user, { emailAddress: "taken@example.com" })).rejects.toThrow(
+        new BadRequestException("Email address is already in use")
+      );
+      expect(User.count).toHaveBeenCalledWith({
+        where: { emailAddress: "taken@example.com", id: { [Op.ne]: user.id } }
+      });
+      expect(user.save).not.toHaveBeenCalled();
+    });
+
+    it("should not check for duplicates when the email address is unchanged", async () => {
+      const user = createUserMock();
+
+      await service.update(user, { emailAddress: user.emailAddress, firstName: "Changed" });
+
+      expect(User.count).not.toHaveBeenCalled();
+    });
+
     it("should persist scalar field changes and return the user", async () => {
       const user = createUserMock();
       const update: UserUpdateAttributes = {
@@ -487,6 +513,71 @@ describe("UsersService", () => {
       const result = await service.update(user, update);
 
       expect(result.password).toBe("hashed-password");
+    });
+
+    describe("when users change their own password", () => {
+      const CURRENT_PASSWORD = "Current-pass1";
+
+      const createSelfUserMock = async () => {
+        const user = createUserMock();
+        user.password = await bcrypt.hash(CURRENT_PASSWORD, 4);
+        mockUserContext({ userId: user.id });
+        return user;
+      };
+
+      it("should require the current password", async () => {
+        const user = await createSelfUserMock();
+
+        await expect(service.update(user, { password: "New-pass1" })).rejects.toThrow(
+          new BadRequestException("currentPassword is required to change your password")
+        );
+        expect(user.save).not.toHaveBeenCalled();
+      });
+
+      it("should reject an incorrect current password", async () => {
+        const user = await createSelfUserMock();
+
+        await expect(service.update(user, { password: "New-pass1", currentPassword: "wrong" })).rejects.toThrow(
+          new BadRequestException("currentPassword is incorrect")
+        );
+        expect(user.save).not.toHaveBeenCalled();
+      });
+
+      it("should reject when the user has no password set", async () => {
+        const user = await createSelfUserMock();
+        user.password = null;
+
+        await expect(
+          service.update(user, { password: "New-pass1", currentPassword: CURRENT_PASSWORD })
+        ).rejects.toThrow(new BadRequestException("currentPassword is incorrect"));
+      });
+
+      it("should not touch roles or frameworks when the current password check fails", async () => {
+        const user = await createSelfUserMock();
+        const findAllSpy = jest.spyOn(Framework, "findAll");
+
+        await expect(
+          service.update(user, { password: "New-pass1", currentPassword: "wrong", directFrameworks: ["ppc"] })
+        ).rejects.toThrow(BadRequestException);
+        expect(findAllSpy).not.toHaveBeenCalled();
+      });
+
+      it("should update the password when the current password is correct", async () => {
+        const user = await createSelfUserMock();
+
+        const result = await service.update(user, { password: "New-pass1", currentPassword: CURRENT_PASSWORD });
+
+        expect(await bcrypt.compare("New-pass1", result.password as string)).toBe(true);
+      });
+    });
+
+    it("should not require the current password when updating another user's password", async () => {
+      const user = createUserMock();
+      mockUserContext({ userId: user.id + 1 });
+
+      const result = await service.update(user, { password: "New-pass1" });
+
+      expect(await bcrypt.compare("New-pass1", result.password as string)).toBe(true);
     });
   });
 

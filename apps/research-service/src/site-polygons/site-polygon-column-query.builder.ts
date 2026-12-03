@@ -254,9 +254,13 @@ export class SitePolygonColumnQueryBuilder extends PaginatedQueryBuilder<SitePol
     return this;
   }
 
+  /**
+   * Aggregates only read SitePolygon columns, and no filter references an included model, so the includes
+   * (all belongsTo, used for row display and sorting) are dropped rather than selected and discarded.
+   */
   findOptionsForAggregation(attributes: FindAttributeOptions): FindOptions {
     return {
-      ...omit(this.findOptions, ["limit", "offset", "order", "attributes"]),
+      ...omit(this.findOptions, ["limit", "offset", "order", "attributes", "include"]),
       attributes
     };
   }

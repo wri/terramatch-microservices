@@ -1,8 +1,16 @@
 import { Injectable } from "@nestjs/common";
-import { col, fn, Op } from "sequelize";
-import { isEmpty } from "lodash";
+import { col, fn, literal, Op } from "sequelize";
+import { isEmpty, uniq } from "lodash";
 import { getStableRequestQuery } from "@terramatch-microservices/common/util";
-import { POLYGON_STATUSES, PolygonStatus } from "@terramatch-microservices/database/constants";
+import {
+  POLYGON_STATUSES,
+  POLYGON_VALIDATION_NOT_CHECKED,
+  POLYGON_VALIDATION_STATUSES,
+  PolygonStatus,
+  SITE_POLYGON_PRACTICES,
+  SITE_POLYGON_SUBMISSION_CYCLES,
+  SITE_POLYGON_TARGET_SYSTEMS
+} from "@terramatch-microservices/database/constants";
 import { SitePolygon } from "@terramatch-microservices/database/entities";
 import {
   HectaresIndicatorSummaryDto,
@@ -12,10 +20,11 @@ import {
 } from "./dto/site-polygon-summary.dto";
 import {
   SUMMARY_INDICATOR_SLUGS,
+  SummaryFacet,
   SummaryIndicatorSlug,
   SitePolygonSummaryQueryDto
 } from "./dto/site-polygon-summary-query.dto";
-import { INDICATOR_MODEL_CLASSES } from "./site-polygon-column-query.builder";
+import { INDICATOR_MODEL_CLASSES, JsonArrayColumn, jsonArrayContainsSql } from "./site-polygon-column-query.builder";
 import { SitePolygonMapIndexQueryBuilder } from "./site-polygon-map-index-query.builder";
 import { applySitePolygonScopeFilters } from "./site-polygon-scope-filters";
 
@@ -33,6 +42,33 @@ type ColumnCountRow = {
   value: string | null;
   count: string | number;
 };
+
+type FacetCounts = Partial<Record<SummaryFacet, Record<string, number>>>;
+
+/**
+ * How each facet is counted. "column" facets are single-valued columns counted with GROUP BY; a null value
+ * counts toward `nullOption` when set. "jsonArray" facets are JSON array columns, counted per option with
+ * JSON_CONTAINS, so a polygon with several values counts toward each of them.
+ */
+type FacetConfig =
+  | { type: "column"; column: string; options: readonly string[]; nullOption?: string }
+  | { type: "jsonArray"; column: JsonArrayColumn; options: readonly string[] };
+
+const FACET_CONFIGS: Record<SummaryFacet, FacetConfig> = {
+  polygonStatus: { type: "column", column: "SitePolygon.status", options: POLYGON_STATUSES },
+  practice: { type: "jsonArray", column: "practice", options: SITE_POLYGON_PRACTICES },
+  submissionCycle: { type: "column", column: "SitePolygon.submission_cycle", options: SITE_POLYGON_SUBMISSION_CYCLES },
+  targetSys: { type: "column", column: "SitePolygon.target_sys", options: SITE_POLYGON_TARGET_SYSTEMS },
+  // A null validation status is what the validationStatus[] filter calls "not_checked".
+  validationStatus: {
+    type: "column",
+    column: "SitePolygon.validation_status",
+    options: [POLYGON_VALIDATION_NOT_CHECKED, ...POLYGON_VALIDATION_STATUSES],
+    nullOption: POLYGON_VALIDATION_NOT_CHECKED
+  }
+};
+
+type JsonArrayCountRow = Partial<Record<string, string | number | null>>;
 
 type IndicatorValueRow = {
   sitePolygonId: number;
@@ -72,16 +108,20 @@ const countByColumn = async (
 export class SitePolygonSummaryService {
   async getSummary(query: SitePolygonSummaryQueryDto): Promise<SitePolygonSummaryDto> {
     const builder = new SitePolygonMapIndexQueryBuilder();
-    await applySitePolygonScopeFilters(builder, query, { requireSiteOrProject: !isEmpty(query.indicatorSlug) });
+    await applySitePolygonScopeFilters(builder, query, {
+      requireSiteOrProject: !isEmpty(query.indicatorSlug) || !isEmpty(query.facet)
+    });
 
-    const [base, indicators] = await Promise.all([
+    const [base, indicators, facetCounts] = await Promise.all([
       this.buildBaseAggregates(builder),
-      this.buildIndicatorAggregates(builder, query.indicatorSlug)
+      this.buildIndicatorAggregates(builder, query.indicatorSlug),
+      this.buildFacetCounts(query)
     ]);
 
     return new SitePolygonSummaryDto({
       ...base,
-      ...(indicators != null ? { indicators } : {})
+      ...(indicators != null ? { indicators } : {}),
+      ...(facetCounts != null ? { facetCounts } : {})
     });
   }
 
@@ -113,6 +153,47 @@ export class SitePolygonSummaryService {
       totalPolygons: Number(totalsRow?.totalPolygons ?? 0),
       countByStatus
     };
+  }
+
+  private async buildFacetCounts(query: SitePolygonSummaryQueryDto): Promise<FacetCounts | undefined> {
+    if (query.facet == null || query.facet.length === 0) {
+      return undefined;
+    }
+
+    const counts = await Promise.all(
+      uniq(query.facet).map(async facet => [facet, await this.countFacet(query, facet)] as const)
+    );
+    return Object.fromEntries(counts);
+  }
+
+  /**
+   * Counts polygons per option of one facet. The facet's own filter is left out (every other filter in the
+   * request still applies) so that selecting one option doesn't zero out the others.
+   */
+  private async countFacet(query: SitePolygonSummaryQueryDto, facet: SummaryFacet): Promise<Record<string, number>> {
+    const builder = new SitePolygonMapIndexQueryBuilder();
+    // getSummary has already validated the scope, including the site or project that facets require.
+    await applySitePolygonScopeFilters(builder, { ...query, [facet]: undefined }, { requireSiteOrProject: false });
+
+    const config = FACET_CONFIGS[facet];
+    if (config.type === "jsonArray") {
+      const counts = Object.fromEntries(config.options.map(option => [option, 0]));
+      const [row] = (await SitePolygon.findAll({
+        ...builder.findOptionsForAggregation(
+          config.options.map(option => [
+            fn("COALESCE", fn("SUM", literal(jsonArrayContainsSql(config.column, option))), 0),
+            option
+          ])
+        ),
+        raw: true
+      })) as unknown as JsonArrayCountRow[];
+      for (const option of config.options) {
+        counts[option] = Number(row?.[option] ?? 0);
+      }
+      return counts;
+    }
+
+    return countByColumn(builder, config.column, config.options, config.nullOption);
   }
 
   private async buildIndicatorAggregates(

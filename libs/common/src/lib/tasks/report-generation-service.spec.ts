@@ -469,5 +469,40 @@ describe("ReportGenerationService", () => {
 
       expect(await FinancialReport.count({ where: { organisationId: org.id } })).toBe(0);
     });
+
+    it("should not create reports for organisations with only archived projects", async () => {
+      const org = await OrganisationFactory.create();
+      await ProjectFactory.create({
+        organisationId: org.id,
+        frameworkKey: "terrafund-enterprises",
+        status: "approved",
+        isArchived: true
+      });
+
+      await service.createFinancialReports("terrafund-enterprises", DateTime.utc(2027, 1, 31).toJSDate());
+
+      expect(await FinancialReport.count({ where: { organisationId: org.id } })).toBe(0);
+    });
+
+    it("should use a non-archived project to determine the report framework", async () => {
+      const org = await OrganisationFactory.create();
+      await ProjectFactory.create({
+        organisationId: org.id,
+        frameworkKey: "terrafund-enterprises",
+        status: "approved",
+        isArchived: true
+      });
+      await ProjectFactory.create({
+        organisationId: org.id,
+        frameworkKey: "terrafund-non-profits",
+        status: "approved"
+      });
+
+      await service.createFinancialReports("terrafund-non-profits", DateTime.utc(2027, 1, 31).toJSDate());
+
+      const reports = await FinancialReport.findAll({ where: { organisationId: org.id } });
+      expect(reports).toHaveLength(1);
+      expect(reports[0]?.frameworkKey).toBe("terrafund-non-profits");
+    });
   });
 });

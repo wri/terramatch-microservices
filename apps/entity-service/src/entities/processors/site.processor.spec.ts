@@ -151,6 +151,29 @@ describe("SiteProcessor", () => {
       await expectSites([fourth], { country: "CA" });
     });
 
+    it("filters to the sites that need action", async () => {
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: policyService().userId, projectId: project.id });
+      const projectId = project.id;
+
+      const draft = await SiteFactory.create({ projectId, status: "draft", updateRequestStatus: null });
+      const informationRequired = await SiteFactory.create({
+        projectId,
+        status: "information-required",
+        updateRequestStatus: null
+      });
+      const updateInformationRequired = await SiteFactory.create({
+        projectId,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      await SiteFactory.create({ projectId, status: "pending-approval", updateRequestStatus: null });
+      await SiteFactory.create({ projectId, status: "approved", updateRequestStatus: "draft" });
+      await SiteFactory.create({ projectId, status: "approved", updateRequestStatus: "pending-approval" });
+
+      await expectSites([draft, informationRequired, updateInformationRequired], { needsAction: true });
+    });
+
     it("filters by the latest approved non-null plantingStatus", async () => {
       const inProgress = await SiteFactory.create();
       const completed = await SiteFactory.create();

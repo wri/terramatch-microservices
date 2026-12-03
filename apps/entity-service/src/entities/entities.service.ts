@@ -281,6 +281,7 @@ export class EntitiesService {
     dueYear,
     statuses,
     updateRequestStatuses,
+    needsAction,
     search,
     projectUuid
   }: ReportCountsQueryDto): ReportFilter | undefined {
@@ -297,6 +298,7 @@ export class EntitiesService {
       statuses: statuses != null && statuses.length > 0 ? statuses : undefined,
       updateRequestStatuses:
         updateRequestStatuses != null && updateRequestStatuses.length > 0 ? updateRequestStatuses : undefined,
+      requiresAttention: needsAction === true,
       dueDateFrom: dueDateFrom == null ? undefined : DateTime.fromISO(dueDateFrom, { zone: "utc" }).toJSDate(),
       dueDateTo: dueDateTo == null ? undefined : DateTime.fromISO(dueDateTo, { zone: "utc" }).toJSDate(),
       dueMonth,

@@ -69,6 +69,15 @@ export class EntityQueryDto extends IndexQueryDto {
   @IsString({ each: true })
   updateRequestStatus?: string | string[];
 
+  @ApiProperty({
+    required: false,
+    description:
+      "Sites and nurseries only: only those that need action from the project developer: draft or information required, or approved with an information required change request."
+  })
+  @IsOptional()
+  @TransformBooleanString({ optional: true })
+  needsAction?: boolean;
+
   @ApiProperty({ required: false })
   @IsOptional()
   projectUuid?: string;

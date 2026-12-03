@@ -2,6 +2,7 @@ import { ApiProperty, IntersectionType } from "@nestjs/swagger";
 import { IsArray, IsOptional, IsString, ValidateNested } from "class-validator";
 import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
+import { TransformBooleanString } from "@terramatch-microservices/common/decorators/transform-boolean-string.decorator";
 import { NumberPage } from "@terramatch-microservices/common/dto/page.dto";
 
 export class NurseriesMetaQueryDto extends IntersectionType(NumberPage) {
@@ -26,6 +27,15 @@ export class NurseriesMetaQueryDto extends IntersectionType(NumberPage) {
   @IsArray()
   @IsString({ each: true })
   updateRequestStatus?: string[];
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Only entities that need action from the project developer: draft or information required, or approved with an information required change request."
+  })
+  @IsOptional()
+  @TransformBooleanString({ optional: true })
+  needsAction?: boolean;
 
   @ValidateNested()
   @IsOptional()
@@ -101,6 +111,15 @@ export class SitesMetaQueryDto extends IntersectionType(NumberPage) {
   @IsArray()
   @IsString({ each: true })
   updateRequestStatus?: string[];
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Only entities that need action from the project developer: draft or information required, or approved with an information required change request."
+  })
+  @IsOptional()
+  @TransformBooleanString({ optional: true })
+  needsAction?: boolean;
 
   @ValidateNested()
   @IsOptional()

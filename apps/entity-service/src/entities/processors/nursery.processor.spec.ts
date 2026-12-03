@@ -155,6 +155,29 @@ describe("NurseryProcessor", () => {
       await expectNurseries([fourth], { country: "CA" });
     });
 
+    it("filters to the nurseries that need action", async () => {
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: policyService().userId, projectId: project.id });
+      const projectId = project.id;
+
+      const draft = await NurseryFactory.create({ projectId, status: "draft", updateRequestStatus: null });
+      const informationRequired = await NurseryFactory.create({
+        projectId,
+        status: "information-required",
+        updateRequestStatus: null
+      });
+      const updateInformationRequired = await NurseryFactory.create({
+        projectId,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      await NurseryFactory.create({ projectId, status: "pending-approval", updateRequestStatus: null });
+      await NurseryFactory.create({ projectId, status: "approved", updateRequestStatus: "draft" });
+      await NurseryFactory.create({ projectId, status: "approved", updateRequestStatus: "pending-approval" });
+
+      await expectNurseries([draft, informationRequired, updateInformationRequired], { needsAction: true });
+    });
+
     it("should throw an error if the project uuid is not found", async () => {
       await expect(processor.findMany({ projectUuid: "123" })).rejects.toThrow(BadRequestException);
     });

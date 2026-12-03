@@ -27,7 +27,6 @@ import { ANRDto, ProjectApplicationDto, ProjectFullDto, ProjectLightDto, Project
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { FrameworkKey, HBF } from "@terramatch-microservices/database/constants/framework";
 import { EntityType } from "@terramatch-microservices/database/constants/entities";
-import { APPROVED, DRAFT, INFORMATION_REQUIRED } from "@terramatch-microservices/database/constants/status";
 import {
   mapLandscapeCodesToNames,
   PLANTING_STATUSES,
@@ -83,13 +82,7 @@ import {
   REPORT_FILTER_MODELS,
   ReportFilter
 } from "../report-filters";
-
-const ENTITY_ATTENTION_STATUSES: readonly string[] = [DRAFT, INFORMATION_REQUIRED];
-
-// Sites and nurseries need attention when their effective status is a draft or needs information. The effective
-// status is the change request's only while the entity itself is approved, and a draft change request is ignored.
-const requiresAttention = ({ status, updateRequestStatus }: Pick<Site, "status" | "updateRequestStatus">) =>
-  ENTITY_ATTENTION_STATUSES.includes(status) || (status === APPROVED && updateRequestStatus === INFORMATION_REQUIRED);
+import { ENTITY_NEEDS_ACTION_WHERE, entityNeedsAction } from "../entity-needs-action";
 
 const PROJECT_QA_STATUS_FIELDS = Object.keys(PROJECT_QA_STATUS_FIELD_AUDIT_TYPE) as ProjectQaStatusField[];
 
@@ -442,7 +435,7 @@ export class ProjectProcessor extends EntityProcessor<
             frameworkKey: frameworkKey ?? null,
             nurseriesTotal: projectNurseries.length,
             nurseriesMatching: matchingProjectNurseries.length,
-            nurseriesRequiringAttention: matchingProjectNurseries.filter(requiresAttention).length,
+            nurseriesRequiringAttention: matchingProjectNurseries.filter(entityNeedsAction).length,
             seedlingsGrownTotal: sumBy(projectNurseries, ({ id: nurseryId }) => seedlingsByNursery.get(nurseryId) ?? 0),
             seedlingsGrownMatching: sumBy(
               matchingProjectNurseries,
@@ -483,6 +476,7 @@ export class ProjectProcessor extends EntityProcessor<
     if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
       clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
     }
+    if (query.needsAction === true) clauses.push(ENTITY_NEEDS_ACTION_WHERE);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({
@@ -611,7 +605,7 @@ export class ProjectProcessor extends EntityProcessor<
             frameworkKey: frameworkKey ?? null,
             sitesTotal: projectSites.length,
             sitesMatching: matchingProjectSites.length,
-            sitesRequiringAttention: matchingProjectSites.filter(requiresAttention).length,
+            sitesRequiringAttention: matchingProjectSites.filter(entityNeedsAction).length,
             treesPlantedTotal: sumBy(projectSites, site => metricsOf(site).treesPlantedCount),
             treesPlantedMatching: sumBy(approvedMatchingSites, site => metricsOf(site).treesPlantedCount),
             hectaresRestoredTotal: sumBy(projectSites, site => metricsOf(site).totalHectaresRestoredSum),
@@ -633,6 +627,7 @@ export class ProjectProcessor extends EntityProcessor<
     if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
       clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
     }
+    if (query.needsAction === true) clauses.push(ENTITY_NEEDS_ACTION_WHERE);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({
@@ -910,7 +905,7 @@ export class ProjectProcessor extends EntityProcessor<
 
       const pageFilter = {
         ...filter,
-        requiresAttention: filter.statuses == null,
+        requiresAttention: filter.requiresAttention === true || filter.statuses == null,
         projectIds: projects.map(({ id }) => id)
       };
       const parentWhere = (type: "siteReports" | "nurseryReports") => ({

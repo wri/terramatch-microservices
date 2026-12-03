@@ -2,6 +2,7 @@ import { ApiProperty } from "@nestjs/swagger";
 import { IsArray, IsOptional, IsString } from "class-validator";
 import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
+import { TransformBooleanString } from "@terramatch-microservices/common/decorators/transform-boolean-string.decorator";
 
 // Virtual resource, like ReportCountsDto: the id is the entity plus the stable request query, so the client can tie the count to its filters.
 @JsonApiDto({ type: "entityCounts", id: "string" })
@@ -32,6 +33,15 @@ export class EntityCountsQueryDto {
   @IsArray()
   @IsString({ each: true })
   updateRequestStatus?: string[];
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Only entities that need action from the project developer: draft or information required, or approved with an information required change request."
+  })
+  @IsOptional()
+  @TransformBooleanString({ optional: true })
+  needsAction?: boolean;
 
   @ApiProperty({ required: false, description: "Only the project with this uuid" })
   @IsOptional()

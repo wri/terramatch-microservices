@@ -189,6 +189,22 @@ describe("EntitiesService", () => {
       ).toBe(0);
     });
 
+    it("only counts the reports that need action", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      for (const status of ["due", "draft", "information-required", "pending-approval", "approved"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status });
+      }
+      for (const updateRequestStatus of ["draft", "pending-approval", "information-required"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status: "approved", updateRequestStatus });
+      }
+      setMockedPermissions("framework-ppc");
+
+      expect(await service.countReports({ projectUuid, needsAction: true })).toBe(4);
+      expect(await service.countReports({ projectUuid, needsAction: true, statuses: ["approved"] })).toBe(1);
+      expect(await service.countReports({ projectUuid, needsAction: false })).toBe(8);
+    });
+
     it("never matches the update request status of a nothing to report report", async () => {
       const frameworkKey = "ppc";
       const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });

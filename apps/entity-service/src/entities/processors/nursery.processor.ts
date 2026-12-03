@@ -12,6 +12,7 @@ import {
 import { NurseryFullDto, NurseryLightDto, NurseryMedia } from "../dto/nursery.dto";
 import { EntityProcessor, ExportAllOptions, FuzzySearchMatch } from "./entity-processor";
 import { EntityQueryDto } from "../dto/entity-query.dto";
+import { ENTITY_NEEDS_ACTION_WHERE } from "../entity-needs-action";
 import { col, fn, Includeable, Op, WhereOptions } from "sequelize";
 import {
   BadRequestException,
@@ -178,6 +179,7 @@ export class NurseryProcessor extends EntityProcessor<
         builder.where({ [field]: query[term] });
       }
     }
+    if (query.needsAction === true) builder.where(ENTITY_NEEDS_ACTION_WHERE);
 
     if (query.country != null) {
       builder.where({ projectId: { [Op.in]: Project.forCountry(query.country) } });

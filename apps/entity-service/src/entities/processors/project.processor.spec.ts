@@ -809,6 +809,14 @@ describe("ProjectProcessor", () => {
       expect(filtered.attributes[0]).toMatchObject({ nurseriesMatching: 1, nurseriesRequiringAttention: 1 });
     });
 
+    it("lists only the nurseries that need action with needsAction", async () => {
+      const { alpha, gamma } = await createData();
+      const { data, attributes } = await getIndex({ needsAction: true });
+
+      expect(data.map(({ id }) => id)).toEqual([alpha.uuid, gamma.uuid]);
+      expect(attributes[0]).toMatchObject({ nurseriesTotal: 2, nurseriesMatching: 1, nurseriesRequiringAttention: 1 });
+    });
+
     it("matches the search against the nursery, project and organisation names", async () => {
       const { alpha } = await createData();
       const byNursery = await getIndex({ search: "Draft Nursery" });
@@ -962,6 +970,21 @@ describe("ProjectProcessor", () => {
 
       const filtered = await getIndex({ projectUuid: alpha.uuid, search: "Info" });
       expect(filtered.attributes[0]).toMatchObject({ sitesMatching: 1, sitesRequiringAttention: 1 });
+    });
+
+    it("lists only the sites that need action with needsAction", async () => {
+      const { alpha } = await createData();
+      await SiteFactory.create({
+        projectId: alpha.id,
+        frameworkKey,
+        name: "Info Site",
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+
+      const { data, attributes } = await getIndex({ needsAction: true });
+      expect(data.map(({ id }) => id)).toEqual([alpha.uuid]);
+      expect(attributes[0]).toMatchObject({ sitesTotal: 3, sitesMatching: 2, sitesRequiringAttention: 2 });
     });
 
     it("matches the search against the site and project names", async () => {

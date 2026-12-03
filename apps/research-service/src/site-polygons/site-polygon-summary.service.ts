@@ -29,8 +29,8 @@ type AggregateTotalsRow = {
   totalPolygons: string | number | null;
 };
 
-type StatusCountRow = {
-  status: PolygonStatus | null;
+type ColumnCountRow = {
+  value: string | null;
   count: string | number;
 };
 
@@ -38,6 +38,34 @@ type IndicatorValueRow = {
   sitePolygonId: number;
   yearOfAnalysis: number;
   value: Record<string, unknown> | null;
+};
+
+/**
+ * Counts polygons per value of one SitePolygon column, with every option present (0 when nothing matches).
+ * A null value counts toward nullOption when it is set. Values that are not in options are left out.
+ */
+const countByColumn = async (
+  builder: SitePolygonMapIndexQueryBuilder,
+  column: string,
+  options: readonly string[],
+  nullOption?: string
+): Promise<Record<string, number>> => {
+  const counts = Object.fromEntries(options.map(option => [option, 0]));
+  const rows = (await SitePolygon.findAll({
+    ...builder.findOptionsForAggregation([
+      [col(column), "value"],
+      [fn("COUNT", col("SitePolygon.id")), "count"]
+    ]),
+    group: [col(column)],
+    raw: true
+  })) as unknown as ColumnCountRow[];
+  for (const { value, count } of rows) {
+    const option = value ?? nullOption;
+    if (option != null && counts[option] != null) {
+      counts[option] = Number(count);
+    }
+  }
+  return counts;
 };
 
 @Injectable()
@@ -62,7 +90,7 @@ export class SitePolygonSummaryService {
   }
 
   private async buildBaseAggregates(builder: SitePolygonMapIndexQueryBuilder) {
-    const [totalsRows, statusRows] = await Promise.all([
+    const [totalsRows, countByStatus] = await Promise.all([
       SitePolygon.findAll({
         ...builder.findOptionsForAggregation([
           [fn("COALESCE", fn("SUM", col("num_trees")), 0), "sumNumTrees"],
@@ -73,23 +101,9 @@ export class SitePolygonSummaryService {
         ]),
         raw: true
       }) as unknown as Promise<AggregateTotalsRow[]>,
-      SitePolygon.findAll({
-        ...builder.findOptionsForAggregation(["status", [fn("COUNT", col("SitePolygon.id")), "count"]]),
-        group: ["status"],
-        raw: true
-      }) as unknown as Promise<StatusCountRow[]>
+      countByColumn(builder, "SitePolygon.status", POLYGON_STATUSES) as Promise<Record<PolygonStatus, number>>
     ]);
     const totalsRow = totalsRows[0];
-
-    const countByStatus = Object.fromEntries(POLYGON_STATUSES.map(status => [status, 0])) as Record<
-      PolygonStatus,
-      number
-    >;
-    for (const row of statusRows) {
-      if (row.status != null && POLYGON_STATUSES.includes(row.status)) {
-        countByStatus[row.status] = Number(row.count);
-      }
-    }
 
     return {
       sumNumTrees: Number(totalsRow?.sumNumTrees ?? 0),

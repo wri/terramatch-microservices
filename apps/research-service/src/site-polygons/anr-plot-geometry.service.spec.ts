@@ -178,7 +178,7 @@ describe("AnrPlotGeometryService", () => {
 
       expect(SitePolygon.findOne).toHaveBeenCalledWith({
         where: { uuid: "sp-1" },
-        attributes: ["id", "status", "practice"]
+        attributes: ["id", "status", "practice", "polyName"]
       });
       expect(result).toBe(eligible);
     });
@@ -429,6 +429,19 @@ describe("AnrPlotGeometryService", () => {
       expect(AnrPlotGeometry.destroy).toHaveBeenCalledWith({
         where: { sitePolygonId }
       });
+    });
+  });
+
+  describe("buildPlotKml", () => {
+    it("should name each placemark after its plot and keep plot attributes", () => {
+      const kml = service.buildPlotKml({ ...mockPlot, geojson: featureCollection } as AnrPlotGeometry);
+
+      expect(kml).toContain("<Placemark>");
+      expect(kml).toContain("<name>Plot 1</name>");
+      expect(kml).toContain('<Data name="plotId"><value>1</value></Data>');
+      expect(kml).toContain('<Data name="areaM2"><value>2</value></Data>');
+      expect(kml).toContain("<Polygon>");
+      expect(kml).toContain("<coordinates>0,0\n0.001,0\n0.001,0.001\n0,0.001\n0,0</coordinates>");
     });
   });
 });

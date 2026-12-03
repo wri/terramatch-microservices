@@ -1,6 +1,8 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { JsonApiBodyDto, JsonApiDataDto } from "../util/json-api-update-dto";
-import { IsBoolean, IsNumber, IsObject, IsOptional, IsString } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsString, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
+import { ProfileImagePositionDto } from "./profile-image-position.dto";
 
 export class MediaUpdateAttributes {
   @IsOptional()
@@ -56,10 +58,16 @@ export class MediaUpdateAttributes {
   @ApiProperty({ type: Number, nullable: true, description: "The profile image scale" })
   profileImageScale: number | null;
 
-  @IsObject()
+  @ValidateNested()
+  @Type(() => ProfileImagePositionDto)
   @IsOptional()
-  @ApiProperty({ type: Object, nullable: true, description: "The profile image position" })
-  profileImagePosition: object | null;
+  @ApiProperty({
+    type: ProfileImagePositionDto,
+    required: false,
+    nullable: true,
+    description: "The profile image position"
+  })
+  profileImagePosition?: ProfileImagePositionDto | null;
 }
 
 export class MediaUpdateBody extends JsonApiBodyDto(

@@ -1,6 +1,8 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { CreateDataDto, JsonApiBodyDto } from "@terramatch-microservices/common/util/json-api-update-dto";
-import { IsBoolean, IsNumber, IsObject, IsOptional } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
+import { ProfileImagePositionDto } from "@terramatch-microservices/common/dto/profile-image-position.dto";
 
 export class MediaRequestAttributes {
   @IsBoolean()
@@ -27,10 +29,16 @@ export class MediaRequestAttributes {
   @ApiProperty({ type: Boolean, nullable: true, description: "Whether the media is a cover" })
   isCover: boolean | null;
 
-  @IsObject()
+  @ValidateNested()
+  @Type(() => ProfileImagePositionDto)
   @IsOptional()
-  @ApiProperty({ type: Object, nullable: true, description: "The profile image position" })
-  profileImagePosition: object | null;
+  @ApiProperty({
+    type: ProfileImagePositionDto,
+    required: false,
+    nullable: true,
+    description: "The profile image position"
+  })
+  profileImagePosition?: ProfileImagePositionDto | null;
 }
 
 export class MediaRequestBody extends JsonApiBodyDto(

@@ -210,6 +210,26 @@ describe("FinancialIndicatorCollector", () => {
         expect(report.finStartMonth).toBe(10);
         expect(report.currency).toBe("YEN");
       });
+
+      it("stores standalone revenue without expenses or profit", async () => {
+        const org = await OrganisationFactory.create();
+        const report = await FinancialReportFactory.org(org).create();
+        await collector.syncRelation(
+          report,
+          getRelation("fin-rep-financial-indicators-financial-collection"),
+          [
+            { collection: "revenue", amount: 1000, year: 2024, startMonth: 1, currency: "USD" },
+            { collection: "revenue", amount: 1500, year: 2025, startMonth: 1, currency: "USD" }
+          ],
+          false
+        );
+
+        const indicators = await FinancialIndicator.financialReport(report.id).findAll({ order: [["year", "ASC"]] });
+        expect(indicators.map(({ collection, amount, year }) => ({ collection, amount, year }))).toEqual([
+          { collection: "revenue", amount: 1000, year: 2024 },
+          { collection: "revenue", amount: 1500, year: 2025 }
+        ]);
+      });
     });
   });
 });

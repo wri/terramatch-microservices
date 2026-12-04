@@ -1,5 +1,16 @@
 import { ApiProperty, IntersectionType } from "@nestjs/swagger";
-import { ArrayMinSize, IsArray, IsBoolean, IsDate, IsEnum, IsIn, IsOptional, IsUUID } from "class-validator";
+import { Type } from "class-transformer";
+import {
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsUUID,
+  ValidateNested
+} from "class-validator";
 import {
   POLYGON_STATUSES,
   PolygonStatus,
@@ -193,4 +204,40 @@ export class SitePolygonSelectionAttributes extends IntersectionType(
   @IsArray()
   @IsUUID(undefined, { each: true })
   excludeUuids?: string[];
+}
+
+const SITE_POLYGON_IDENTIFIER_EXAMPLE = [
+  { type: "sitePolygons", id: "123e4567-e89b-12d3-a456-426614174000" },
+  { type: "sitePolygons", id: "123e4567-e89b-12d3-a456-426614174001" }
+];
+
+export function SitePolygonListOrSelectionBodyDto<T>(DataDto: new () => T, { description }: { description: string }) {
+  class ListOrSelectionBodyDto {
+    @ApiProperty({
+      description: `${description} Provide exactly one of data or selection.`,
+      type: () => DataDto,
+      isArray: true,
+      required: false,
+      example: SITE_POLYGON_IDENTIFIER_EXAMPLE
+    })
+    @IsOptional()
+    @IsArray()
+    @ArrayMinSize(1, { message: "At least one site polygon must be provided" })
+    @ValidateNested({ each: true })
+    @Type(() => DataDto)
+    data?: T[];
+
+    @ApiProperty({
+      description:
+        "Every polygon matching these filters, minus excludeUuids. Provide exactly one of data or selection.",
+      type: () => SitePolygonSelectionAttributes,
+      required: false
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => SitePolygonSelectionAttributes)
+    selection?: SitePolygonSelectionAttributes;
+  }
+
+  return ListOrSelectionBodyDto;
 }

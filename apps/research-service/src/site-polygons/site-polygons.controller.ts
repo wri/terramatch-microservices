@@ -77,6 +77,7 @@ import { GEOJSON_EXPORT_QUEUE, GeoJsonExportProcessor } from "../geojson-export/
 import { GeometryUploadComparisonSummaryDto } from "./dto/geometry-upload-comparison-summary.dto";
 import { GeometryUploadComparisonService } from "./geometry-upload-comparison.service";
 import { SitePolygonStatusBulkUpdateBodyDto } from "./dto/site-polygon-status-update.dto";
+import { SitePolygonSelectionAttributes } from "./dto/site-polygon-filter-attributes.dto";
 import { SitePolygonBulkAttributeUpdateBodyDto } from "./dto/site-polygon-bulk-attribute-update.dto";
 import { isPolygonStatus } from "@terramatch-microservices/database/constants";
 import { isAdminSessionFromRoles } from "@terramatch-microservices/common/analytics/polygon-version-changed";
@@ -535,46 +536,41 @@ export class SitePolygonsController {
   @ApiOperation({
     operationId: "bulkUpdateSitePolygonAttributes",
     summary: "Bulk update site polygon attributes",
-    description: `Creates a new version for each site polygon with the same attribute changes applied.
+    description: `Creates a new version for each site polygon in data, or for every polygon matching selection,
+    with the same attribute changes applied.
     Supported fields: plantStart, practice, targetSys, distr, numTrees, submissionCycle.
     At least one attribute field must be provided. Empty string or empty array explicitly clears a field.
     Omitted fields inherit values from each polygon's active version.
 
-    Up to ${BULK_ASYNC_THRESHOLD} polygons are updated in the request. Larger selections return a delayed job.`
+    With data, up to ${BULK_ASYNC_THRESHOLD} polygons are updated in the request; larger lists return a delayed job.
+    With selection, the request always returns a delayed job that reports progress and the updated count.`
   })
   @JsonApiResponse([{ data: SitePolygonLightDto, hasMany: true }, DelayedJobDto])
   @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
-  @ExceptionResponse(BadRequestException, { description: "Invalid request data or empty attributeChanges." })
+  @ExceptionResponse(BadRequestException, {
+    description: "Invalid request data, empty attributeChanges, or an empty selection."
+  })
   @ExceptionResponse(NotFoundException, { description: "At least one of the site polygons was not found." })
   async bulkUpdateAttributes(@Body() request: SitePolygonBulkAttributeUpdateBodyDto) {
-    const { data, attributeChanges } = request;
-
-    const uuids = data.map(item => item.id);
-
-    const sitePolygons = await SitePolygon.findAll({
-      where: { uuid: { [Op.in]: uuids } },
-      attributes: ["id", "uuid", "primaryUuid", "siteUuid", "createdBy", "polygonUuid"]
-    });
-
-    if (sitePolygons.length === 0) {
-      throw new NotFoundException("No site polygons found for the provided UUIDs");
-    }
-
-    const foundUuids = new Set(sitePolygons.map(sp => sp.uuid));
-    const missingUuids = uuids.filter(uuid => !foundUuids.has(uuid));
-    if (missingUuids.length > 0) {
-      throw new NotFoundException(`Site polygons not found for UUIDs: ${missingUuids.join(", ")}`);
-    }
-
-    await this.policyService.authorize("update", sitePolygons);
+    const { attributeChanges, selection } = request;
+    const sitePolygons = await this.findAuthorizedSitePolygons("update", request, [
+      "id",
+      "uuid",
+      "primaryUuid",
+      "siteUuid",
+      "createdBy",
+      "polygonUuid"
+    ]);
     const userId = this.policyService.userId as number;
+    const uuids = sitePolygons.map(({ uuid }) => uuid);
 
-    if (sitePolygons.length > BULK_ASYNC_THRESHOLD) {
+    if (selection != null || sitePolygons.length > BULK_ASYNC_THRESHOLD) {
       await this.sitePolygonCreationService.validateBulkAttributeUpdate(uuids, attributeChanges);
       return await SitePolygonBulkProcessor.queueBulkAttributeUpdate(this.sitePolygonBulkQueue, sitePolygons, {
         userId,
         sitePolygonUuids: uuids,
-        attributeChanges
+        attributeChanges,
+        fromSelection: selection != null
       });
     }
 
@@ -605,62 +601,51 @@ export class SitePolygonsController {
       throw new BadRequestException(`Invalid polygon status: ${status}`);
     }
 
-    const { data, selection, comment } = request;
-    if (data != null && selection != null) {
-      throw new BadRequestException("Provide only one of data or selection.");
-    }
-
+    const { selection, comment } = request;
+    const sitePolygons = await this.findAuthorizedSitePolygons("update", request, [
+      "id",
+      "uuid",
+      "siteUuid",
+      "createdBy",
+      "status",
+      "validationStatus"
+    ]);
     const userId = this.policyService.userId as number;
-    if (selection != null) {
-      const selected = await findSitePolygonSelection(selection, [
-        "id",
-        "uuid",
-        "siteUuid",
-        "createdBy",
-        "status",
-        "validationStatus"
-      ]);
-      await this.policyService.authorize("update", selected);
 
-      const eligible = this.sitePolygonService.filterEligibleForStatus(status, selected);
+    if (selection != null) {
+      const eligible = this.sitePolygonService.filterEligibleForStatus(status, sitePolygons);
       if (eligible.length === 0) {
-        throw new BadRequestException(`None of the ${selected.length} selected polygons can be set to ${status}.`);
+        throw new BadRequestException(`None of the ${sitePolygons.length} selected polygons can be set to ${status}.`);
       }
       return await SitePolygonBulkProcessor.queueBulkStatusUpdate(this.sitePolygonBulkQueue, eligible, {
         userId,
         status,
         data: eligible.map(({ uuid }) => ({ type: "sitePolygons", id: uuid })),
         comment,
-        skippedCount: selected.length - eligible.length
+        skippedCount: sitePolygons.length - eligible.length
       });
     }
 
-    if (data == null) {
-      throw new BadRequestException("Provide one of data or selection.");
-    }
-    const uuids = data.map(({ id }) => id);
-    const sitePolygons = await SitePolygon.findAll({
-      where: { uuid: { [Op.in]: uuids } },
-      attributes: ["id", "uuid", "siteUuid", "createdBy"]
-    });
-    const foundUuids = new Set(sitePolygons.map(({ uuid }) => uuid));
-    const missingUuids = uuids.filter(uuid => !foundUuids.has(uuid));
-    if (missingUuids.length > 0) {
-      throw new NotFoundException(`Site polygons not found for UUIDs: ${missingUuids.join(", ")}`);
-    }
-    await this.policyService.authorize("update", sitePolygons);
-
-    if (data.length > BULK_ASYNC_THRESHOLD) {
-      await this.sitePolygonService.assertStatusUpdateAllowed(status, uuids);
+    const statusUpdates = sitePolygons.map(({ uuid }) => ({ type: "sitePolygons", id: uuid }));
+    if (statusUpdates.length > BULK_ASYNC_THRESHOLD) {
+      await this.sitePolygonService.assertStatusUpdateAllowed(
+        status,
+        statusUpdates.map(({ id }) => id)
+      );
       return await SitePolygonBulkProcessor.queueBulkStatusUpdate(this.sitePolygonBulkQueue, sitePolygons, {
         userId,
         status,
-        data,
+        data: statusUpdates,
         comment
       });
     }
 
-    const updatedSitePolygons = await this.sitePolygonBulkUpdateService.updateStatus(status, data, comment, userId);
+    const updatedSitePolygons = await this.sitePolygonBulkUpdateService.updateStatus(
+      status,
+      statusUpdates,
+      comment,
+      userId
+    );
     return await this.sitePolygonService.buildLightDocument(updatedSitePolygons);
   }
 
@@ -695,13 +680,13 @@ export class SitePolygonsController {
   @ApiOperation({
     operationId: "bulkDeleteSitePolygons",
     summary: "Bulk delete site polygons and all associated records",
-    description: `Deletes multiple site polygons and all their associated records including indicators,
-       criteria site records, audit statuses, and geometry data. This operation soft deletes
-       ALL related site polygons by primaryUuid (version management) and deletes polygon
-       geometry for all related site polygons. The request body follows JSON:API format with
-       an array of resource identifiers (type and id).
+    description: `Deletes the site polygons in data, or every polygon matching selection, and all their associated
+       records including indicators, criteria site records, audit statuses, and geometry data. This operation soft
+       deletes ALL related site polygons by primaryUuid (version management) and deletes polygon geometry for all
+       related site polygons.
 
-       Up to ${BULK_ASYNC_THRESHOLD} polygons are deleted in the request. Larger selections return a delayed job.`
+       With data, up to ${BULK_ASYNC_THRESHOLD} polygons are deleted in the request; larger lists return a delayed
+       job. With selection, the request always returns a delayed job.`
   })
   @JsonApiDeletedResponse(
     [getDtoType(SitePolygonFullDto), getDtoType(SitePolygonLightDto)],
@@ -709,35 +694,57 @@ export class SitePolygonsController {
     [DelayedJobDto]
   )
   @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
-  @ExceptionResponse(BadRequestException, { description: "Invalid request body or empty UUID list." })
+  @ExceptionResponse(BadRequestException, {
+    description: "Invalid request body, or neither / both of data and selection, or an empty selection."
+  })
   @ExceptionResponse(NotFoundException, { description: "One or more site polygons not found." })
   async bulkDelete(@Body() deletePayload: SitePolygonBulkDeleteBodyDto) {
-    const uuids = deletePayload.data.map(item => item.id);
+    const sitePolygons = await this.findAuthorizedSitePolygons("delete", deletePayload, [
+      "id",
+      "uuid",
+      "primaryUuid",
+      "siteUuid",
+      "createdBy"
+    ]);
 
-    const sitePolygons = await SitePolygon.findAll({
-      where: { uuid: { [Op.in]: uuids } },
-      attributes: ["id", "uuid", "primaryUuid", "siteUuid", "createdBy"]
-    });
-
-    if (sitePolygons.length === 0) {
-      throw new NotFoundException(`No site polygons found for the provided UUIDs`);
-    }
-
-    const foundUuids = new Set(sitePolygons.map(sp => sp.uuid));
-    const missingUuids = uuids.filter(uuid => !foundUuids.has(uuid));
-    if (missingUuids.length > 0) {
-      throw new NotFoundException(`Site polygons not found for UUIDs: ${missingUuids.join(", ")}`);
-    }
-
-    await this.policyService.authorize("delete", sitePolygons);
-
-    if (sitePolygons.length > BULK_ASYNC_THRESHOLD) {
+    if (deletePayload.selection != null || sitePolygons.length > BULK_ASYNC_THRESHOLD) {
       return await SitePolygonBulkProcessor.queueBulkDelete(this.sitePolygonBulkQueue, sitePolygons);
     }
 
     const deletedUuids = await this.sitePolygonService.bulkDeleteSitePolygons(sitePolygons);
 
     return buildDeletedResponse(getDtoType(SitePolygonFullDto), deletedUuids);
+  }
+
+  private async findAuthorizedSitePolygons(
+    action: "update" | "delete",
+    { data, selection }: { data?: { id: string }[]; selection?: SitePolygonSelectionAttributes },
+    attributes: (keyof SitePolygon)[]
+  ) {
+    if (data != null && selection != null) {
+      throw new BadRequestException("Provide only one of data or selection.");
+    }
+
+    let sitePolygons: SitePolygon[];
+    if (selection != null) {
+      sitePolygons = await findSitePolygonSelection(selection, attributes);
+      if (sitePolygons.length === 0) {
+        throw new BadRequestException("No polygons match the selection.");
+      }
+    } else if (data != null) {
+      const uuids = data.map(({ id }) => id);
+      sitePolygons = await SitePolygon.findAll({ where: { uuid: { [Op.in]: uuids } }, attributes });
+      const foundUuids = new Set(sitePolygons.map(({ uuid }) => uuid));
+      const missingUuids = uuids.filter(uuid => !foundUuids.has(uuid));
+      if (missingUuids.length > 0) {
+        throw new NotFoundException(`Site polygons not found for UUIDs: ${missingUuids.join(", ")}`);
+      }
+    } else {
+      throw new BadRequestException("Provide one of data or selection.");
+    }
+
+    await this.policyService.authorize(action, sitePolygons);
+    return sitePolygons;
   }
 
   @Get(":primaryUuid/versions")

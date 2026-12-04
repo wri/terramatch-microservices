@@ -109,6 +109,12 @@ describe("GeoJsonExportService (database)", () => {
       );
     });
 
+    it("leaves out the excluded polygons", async () => {
+      const { collection } = await exportScope({ projectUuids: [project.uuid], excludeUuids: [polygon.uuid] });
+
+      expect(collection.features.map(({ properties }) => properties?.uuid)).toEqual([otherSitePolygon.uuid]);
+    });
+
     it("writes a valid empty collection when nothing matches", async () => {
       const { collection, progress } = await exportScope({ siteUuids: [crypto.randomUUID()] });
 

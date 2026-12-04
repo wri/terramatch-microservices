@@ -36,14 +36,23 @@ export class GeoJsonExportQueryBuilder extends SitePolygonColumnQueryBuilder {
   }
 
   /**
-   * Limits the export to the requested scope (project, site or polygon UUIDs), applies the table filters and
-   * sort. Batches are paged by offset, so the id tiebreaker keeps the rows in one stable order across pages.
+   * Limits the export to the requested scope (project, site or polygon UUIDs), applies the table filters, drops
+   * the excluded polygons and sorts. Batches are paged by offset, so the id tiebreaker keeps the rows in one stable
+   * order across pages.
    */
-  async filterExportScope({ projectUuids, siteUuids, polygonUuids, sort, ...filters }: GeoJsonExportAttributes) {
+  async filterExportScope({
+    projectUuids,
+    siteUuids,
+    polygonUuids,
+    excludeUuids,
+    sort,
+    ...filters
+  }: GeoJsonExportAttributes) {
     if (projectUuids != null) await this.filterProjectUuids(projectUuids);
     if (siteUuids != null) await this.filterSiteUuids(siteUuids);
     if (polygonUuids != null) await this.filterPolygonUuids(polygonUuids);
     await applySitePolygonFilters(this, filters);
+    this.excludeUuids(excludeUuids);
     if (sort?.field != null) {
       this.order([...buildSitePolygonSortOrder(sort.field, sort.direction ?? "ASC"), ["id", "ASC"]]);
     }

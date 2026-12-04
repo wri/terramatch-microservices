@@ -259,7 +259,7 @@ describe("AnrPlotGeometryController", () => {
       expect(response.set).toHaveBeenCalledWith(
         expect.objectContaining({
           "Content-Type": "application/vnd.google-earth.kml+xml",
-          "Content-Disposition": `attachment; filename="${encodeURIComponent("North - Ridge ANR plots.kml")}"`
+          "Content-Disposition": `attachment; filename="${encodeURIComponent("_north_-_ridge__anr_monitoring_plots.kml")}"`
         })
       );
       expect(response.send).toHaveBeenCalledWith("<kml></kml>");
@@ -300,7 +300,7 @@ describe("AnrPlotGeometryController", () => {
       expect(response.set).not.toHaveBeenCalled();
     });
 
-    it("should stream a zip with the plot KML as its only doc.kml entry, named by uuid when the polygon has no name", async () => {
+    it("should stream a zip with the plot KML as its only doc.kml entry, named 'polygon' when the polygon has no name", async () => {
       const { response, getBody } = createResponse();
       policyService.authorize.mockResolvedValue(undefined);
       anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
@@ -312,7 +312,7 @@ describe("AnrPlotGeometryController", () => {
       expect(response.set).toHaveBeenCalledWith(
         expect.objectContaining({
           "Content-Type": "application/vnd.google-earth.kmz",
-          "Content-Disposition": `attachment; filename="${encodeURIComponent(`${sitePolygonUuid} ANR plots.kmz`)}"`
+          "Content-Disposition": `attachment; filename="${encodeURIComponent("polygon_anr_monitoring_plots.kmz")}"`
         })
       );
       const entries = new AdmZip(getBody()).getEntries();

@@ -35,6 +35,7 @@ import { UserContext } from "@terramatch-microservices/common/contexts/user.cont
 import { PolicyService } from "@terramatch-microservices/common";
 import { isNotNull } from "@terramatch-microservices/database/types/array";
 import { Op } from "sequelize";
+import { uniq } from "lodash";
 import { findSitePolygonSelection } from "../site-polygons/site-polygon-scope-filters";
 
 const POLICY_ATTRIBUTES: (keyof SitePolygon)[] = ["id", "siteUuid", "createdBy"];
@@ -119,6 +120,7 @@ export class ValidationController {
   @ExceptionResponse(BadRequestException, {
     description: "Invalid validation request"
   })
+  @ExceptionResponse(NotFoundException, { description: "A requested polygon has no site polygon." })
   async createPolygonValidations(@Body() payload: ValidationRequestBody) {
     const request = payload.data.attributes;
     const polygonUuids = await this.authorizedPolygonUuids(request);
@@ -166,10 +168,15 @@ export class ValidationController {
     }
     const sitePolygons = await SitePolygon.findAll({
       where: { polygonUuid: { [Op.in]: polygonUuids } },
-      attributes: POLICY_ATTRIBUTES
+      attributes: [...POLICY_ATTRIBUTES, "polygonUuid"]
     });
+    const foundPolygonUuids = new Set(sitePolygons.map(({ polygonUuid }) => polygonUuid));
+    const missingPolygonUuids = polygonUuids.filter(uuid => !foundPolygonUuids.has(uuid));
+    if (missingPolygonUuids.length > 0) {
+      throw new NotFoundException(`Site polygons not found for polygon UUIDs: ${missingPolygonUuids.join(", ")}`);
+    }
     await this.policyService.authorize("update", sitePolygons);
-    return polygonUuids;
+    return uniq(polygonUuids);
   }
 
   @Post("sites/:siteUuid/validation")
@@ -188,24 +195,19 @@ export class ValidationController {
   async createSiteValidation(@Param("siteUuid") siteUuid: string, @Body() payload: SiteValidationRequestBody) {
     const request = payload.data.attributes;
 
-    await this.policyService.authorize(
-      "update",
-      await SitePolygon.findAll({ where: { siteUuid, isActive: true }, attributes: POLICY_ATTRIBUTES })
-    );
-    const polygonUuids = await this.validationService.getSitePolygonUuids(siteUuid);
-
-    if (polygonUuids.length === 0) {
-      throw new NotFoundException(`No polygons found for site ${siteUuid}`);
-    }
-
-    const site = await Site.findOne({
-      where: { uuid: siteUuid },
-      attributes: ["id", "name"]
-    });
-
+    const site = await Site.findOne({ where: { uuid: siteUuid }, attributes: ["id", "name"] });
     if (site == null) {
       throw new NotFoundException(`Site with UUID ${siteUuid} not found`);
     }
+
+    const sitePolygons = await SitePolygon.findAll({
+      where: { siteUuid, polygonUuid: { [Op.ne]: "" }, isActive: true },
+      attributes: [...POLICY_ATTRIBUTES, "polygonUuid"]
+    });
+    if (sitePolygons.length === 0) {
+      throw new NotFoundException(`No polygons found for site ${siteUuid}`);
+    }
+    await this.policyService.authorize("update", sitePolygons);
 
     const validationTypes =
       request.validationTypes == null || request.validationTypes.length === 0
@@ -215,7 +217,7 @@ export class ValidationController {
     const delayedJob = await DelayedJob.create({
       isAcknowledged: false,
       name: "Polygon Validation",
-      totalContent: polygonUuids.length,
+      totalContent: sitePolygons.length,
       processedContent: 0,
       progressMessage: "Starting validation...",
       createdBy: UserContext.authenticatedUserId,

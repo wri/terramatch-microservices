@@ -126,7 +126,10 @@ describe("ValidationController", () => {
       name: "Test Site"
     } as unknown as Site);
 
-    jest.spyOn(SitePolygon, "findAll").mockResolvedValue([]);
+    jest.spyOn(SitePolygon, "findAll").mockResolvedValue([
+      { id: 1, siteUuid: "site-uuid-123", createdBy: 1, polygonUuid: "polygon-1" },
+      { id: 2, siteUuid: "site-uuid-123", createdBy: 1, polygonUuid: "polygon-2" }
+    ] as SitePolygon[]);
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ValidationController],
@@ -294,6 +297,29 @@ describe("ValidationController", () => {
       expect(mockQueue.add).not.toHaveBeenCalled();
     });
 
+    it("rejects polygon UUIDs that have no site polygon", async () => {
+      mockUserContext({ userId: 1 });
+
+      await expect(
+        controller.createPolygonValidations(buildRequest({ polygonUuids: ["polygon-1", "unknown-polygon"] }))
+      ).rejects.toThrow(NotFoundException);
+      expect(policyService.authorize).not.toHaveBeenCalled();
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("queues each verified polygon once", async () => {
+      mockUserContext({ userId: 1 });
+
+      await controller.createPolygonValidations(
+        buildRequest({ polygonUuids: ["polygon-1", "polygon-1", "polygon-2"] })
+      );
+
+      expect(mockQueue.add).toHaveBeenCalledWith(
+        "polygonValidation",
+        expect.objectContaining({ polygonUuids: ["polygon-1", "polygon-2"] })
+      );
+    });
+
     it("validates every polygon in the selection", async () => {
       const selected = [
         await SitePolygonFactory.build({ polygonUuid: "polygon-1" }),
@@ -390,7 +416,8 @@ describe("ValidationController", () => {
       mockUserContext({ userId: 1 });
       const result = serialize(await controller.createSiteValidation(siteUuid, request));
 
-      expect(mockValidationService.getSitePolygonUuids).toHaveBeenCalledWith(siteUuid);
+      expect(mockValidationService.getSitePolygonUuids).not.toHaveBeenCalled();
+      expect(DelayedJob.create).toHaveBeenCalledWith(expect.objectContaining({ totalContent: 2 }));
       expect(mockQueue.add).toHaveBeenCalledWith("siteValidation", {
         siteUuid,
         validationTypes: ["SELF_INTERSECTION", "SPIKES"],
@@ -400,7 +427,7 @@ describe("ValidationController", () => {
     });
 
     it("should throw NotFoundException when site has no polygons", async () => {
-      mockValidationService.getSitePolygonUuids.mockResolvedValueOnce([]);
+      jest.spyOn(SitePolygon, "findAll").mockResolvedValue([]);
       const request: SiteValidationRequestBody = {
         data: {
           type: "validations",
@@ -440,7 +467,7 @@ describe("ValidationController", () => {
       );
     });
 
-    it("throws NotFoundException when Site lookup returns null after polygons exist", async () => {
+    it("throws NotFoundException before loading polygons when the site does not exist", async () => {
       (Site.findOne as jest.Mock).mockResolvedValueOnce(null);
       const request: SiteValidationRequestBody = {
         data: {
@@ -450,6 +477,7 @@ describe("ValidationController", () => {
       };
       mockUserContext({ userId: 1 });
       await expect(controller.createSiteValidation(siteUuid, request)).rejects.toThrow(NotFoundException);
+      expect(SitePolygon.findAll).not.toHaveBeenCalled();
       expect(DelayedJob.create).not.toHaveBeenCalled();
     });
   });

@@ -8,12 +8,13 @@ import { SitePolygonCreationService } from "./site-polygon-creation.service";
 describe("SitePolygonBulkUpdateService", () => {
   let service: SitePolygonBulkUpdateService;
   let creationService: DeepMocked<SitePolygonCreationService>;
+  let sitePolygonsService: DeepMocked<SitePolygonsService>;
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
       providers: [
         SitePolygonBulkUpdateService,
-        { provide: SitePolygonsService, useValue: createMock<SitePolygonsService>() },
+        { provide: SitePolygonsService, useValue: (sitePolygonsService = createMock<SitePolygonsService>()) },
         { provide: SitePolygonCreationService, useValue: (creationService = createMock<SitePolygonCreationService>()) }
       ]
     }).compile();
@@ -43,6 +44,25 @@ describe("SitePolygonBulkUpdateService", () => {
       expect(new Set(transactions).size).toBe(3);
       expect(onProgress.mock.calls).toEqual([[100], [200], [250]]);
       expect(newVersions.map(({ uuid }) => uuid)).toEqual(uuids);
+    });
+
+    it("still queues Greenhouse validation for the chunks that committed when a later chunk fails", async () => {
+      jest.spyOn(User, "findByPk").mockResolvedValue({ getSourceFromRoles: () => "greenhouse" } as unknown as User);
+      sitePolygonsService.enqueuePolygonValidation.mockResolvedValue(undefined);
+      creationService.bulkUpdateSitePolygonAttributes
+        .mockImplementationOnce(async uuids =>
+          uuids.map(uuid => ({ uuid, polygonUuid: `geometry-${uuid}`, siteUuid: "site-1" }) as SitePolygon)
+        )
+        .mockRejectedValueOnce(new Error("chunk failed"));
+      const uuids = Array.from({ length: 150 }, (_, index) => `polygon-${index}`);
+
+      await expect(service.updateAttributes(uuids, { numTrees: 5 }, 1)).rejects.toThrow("chunk failed");
+
+      expect(sitePolygonsService.enqueuePolygonValidation).toHaveBeenCalledWith(
+        uuids.slice(0, 100).map(uuid => `geometry-${uuid}`),
+        1,
+        { siteUuid: "site-1", triggerType: "gh_push" }
+      );
     });
 
     it("works without a progress callback", async () => {

@@ -40,42 +40,46 @@ export class SitePolygonBulkUpdateService {
     const source = user?.getSourceFromRoles() ?? "terramatch";
 
     const newVersions: SitePolygon[] = [];
-    for (const batch of chunk(uuids, BULK_ATTRIBUTE_BATCH_SIZE)) {
-      newVersions.push(
-        ...(await SitePolygon.sql.transaction(async transaction =>
-          this.sitePolygonCreationService.bulkUpdateSitePolygonAttributes(
-            batch,
-            attributeChanges,
-            userId,
-            user?.fullName ?? null,
-            source,
-            transaction,
-            isAdminSessionFromRoles(user?.roles),
-            user?.canReviewPolygons ?? false
-          )
-        ))
-      );
-      await onProgress?.(newVersions.length);
-    }
-
-    if (source === "greenhouse") {
-      const polygonUuids = newVersions
-        .map(sp => sp.polygonUuid)
-        .filter((uuid): uuid is string => uuid != null && uuid !== "");
-      if (polygonUuids.length > 0) {
-        this.sitePolygonsService
-          .enqueuePolygonValidation(polygonUuids, userId, {
-            siteUuid: newVersions[0]?.siteUuid ?? undefined,
-            triggerType: "gh_push"
-          })
-          .catch(err =>
-            this.logger.error("Failed to enqueue automated polygon validation after bulk attribute update", err)
-          );
+    try {
+      for (const batch of chunk(uuids, BULK_ATTRIBUTE_BATCH_SIZE)) {
+        newVersions.push(
+          ...(await SitePolygon.sql.transaction(async transaction =>
+            this.sitePolygonCreationService.bulkUpdateSitePolygonAttributes(
+              batch,
+              attributeChanges,
+              userId,
+              user?.fullName ?? null,
+              source,
+              transaction,
+              isAdminSessionFromRoles(user?.roles),
+              user?.canReviewPolygons ?? false
+            )
+          ))
+        );
+        await onProgress?.(newVersions.length);
       }
+    } finally {
+      if (source === "greenhouse") this.enqueueGreenhouseValidation(newVersions, userId);
     }
 
     this.logger.log(`Bulk attribute update created ${newVersions.length} version(s) by user ${userId}`);
 
     return newVersions;
+  }
+
+  private enqueueGreenhouseValidation(newVersions: SitePolygon[], userId: number) {
+    const polygonUuids = newVersions
+      .map(sp => sp.polygonUuid)
+      .filter((uuid): uuid is string => uuid != null && uuid !== "");
+    if (polygonUuids.length === 0) return;
+
+    this.sitePolygonsService
+      .enqueuePolygonValidation(polygonUuids, userId, {
+        siteUuid: newVersions[0]?.siteUuid ?? undefined,
+        triggerType: "gh_push"
+      })
+      .catch(err =>
+        this.logger.error("Failed to enqueue automated polygon validation after bulk attribute update", err)
+      );
   }
 }

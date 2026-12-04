@@ -204,10 +204,44 @@ describe("SitePolygonBulkProcessor", () => {
 
       const { processedContent, payload } = await processor.processDelayedJob(job);
 
-      expect(sitePolygonBulkUpdateService.updateAttributes).toHaveBeenCalledWith(["a", "b"], { numTrees: 10 }, 3);
+      expect(sitePolygonBulkUpdateService.updateAttributes).toHaveBeenCalledWith(
+        ["a", "b"],
+        { numTrees: 10 },
+        3,
+        expect.any(Function)
+      );
       expect(sitePolygonsService.buildLightDocument).toHaveBeenCalledWith(newVersions);
       expect(processedContent).toBe(2);
       expect(payload).toBe(document);
+    });
+
+    it("records attribute progress and reports counts instead of every polygon for a selection", async () => {
+      const update = jest.spyOn(DelayedJob, "update").mockResolvedValue([1] as never);
+      const newVersions = await Promise.all([SitePolygonFactory.build(), SitePolygonFactory.build()]);
+      sitePolygonBulkUpdateService.updateAttributes.mockImplementation(
+        async (_uuids, _changes, _userId, onProgress) => {
+          await onProgress?.(1);
+          return newVersions;
+        }
+      );
+      const job = {
+        name: BULK_ATTRIBUTE_UPDATE,
+        data: {
+          delayedJobId: 6,
+          userId: 3,
+          sitePolygonUuids: ["a", "b"],
+          attributeChanges: { numTrees: 10 },
+          fromSelection: true
+        }
+      } as Job<BulkAttributeUpdateJobData>;
+
+      const { processedContent, progressMessage, payload } = await processor.processDelayedJob(job);
+
+      expect(update).toHaveBeenCalledWith({ processedContent: 1 }, { where: { id: 6 } });
+      expect(sitePolygonsService.buildLightDocument).not.toHaveBeenCalled();
+      expect(processedContent).toBe(2);
+      expect(progressMessage).toBe("2 updated");
+      expect(serialize(payload)).toEqual(expect.objectContaining({ data: [] }));
     });
 
     it("rejects an unknown job name", async () => {

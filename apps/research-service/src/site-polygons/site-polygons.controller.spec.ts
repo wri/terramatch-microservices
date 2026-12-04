@@ -1015,6 +1015,63 @@ describe("SitePolygonsController", () => {
       });
     });
 
+    describe("with a selection", () => {
+      const selection = { siteUuids: ["site-1"], practice: ["planting"] };
+      const attributeChanges = { numTrees: 100 };
+
+      it("authorizes the selected polygons, validates up front and always queues a job", async () => {
+        policyService.authorize.mockResolvedValue(undefined);
+        const selected = await buildSelection(2);
+        const findSelection = jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(selected);
+        const delayedJobResponse = buildDelayedJobResponse(new DelayedJob());
+        const queueBulkAttributeUpdate = jest
+          .spyOn(SitePolygonBulkProcessor, "queueBulkAttributeUpdate")
+          .mockResolvedValue(delayedJobResponse);
+        const uuids = selected.map(({ uuid }) => uuid);
+
+        const result = await controller.bulkUpdateAttributes({ selection, attributeChanges });
+
+        expect(findSelection).toHaveBeenCalledWith(selection, expect.arrayContaining(["primaryUuid", "polygonUuid"]));
+        expect(policyService.authorize).toHaveBeenCalledWith("update", selected);
+        expect(sitePolygonCreationService.validateBulkAttributeUpdate).toHaveBeenCalledWith(uuids, attributeChanges);
+        expect(queueBulkAttributeUpdate).toHaveBeenCalledWith(sitePolygonBulkQueue, selected, {
+          userId: 1,
+          sitePolygonUuids: uuids,
+          attributeChanges,
+          fromSelection: true
+        });
+        expect(result).toBe(delayedJobResponse);
+      });
+
+      it("does not queue anything when the user may not update the selection", async () => {
+        policyService.authorize.mockRejectedValue(new UnauthorizedException());
+        jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(await buildSelection(2));
+        const queueBulkAttributeUpdate = jest.spyOn(SitePolygonBulkProcessor, "queueBulkAttributeUpdate");
+
+        await expect(controller.bulkUpdateAttributes({ selection, attributeChanges })).rejects.toThrow(
+          UnauthorizedException
+        );
+        expect(sitePolygonCreationService.validateBulkAttributeUpdate).not.toHaveBeenCalled();
+        expect(queueBulkAttributeUpdate).not.toHaveBeenCalled();
+      });
+
+      it("rejects an empty selection and a body with both data and selection", async () => {
+        jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue([]);
+
+        await expect(controller.bulkUpdateAttributes({ selection, attributeChanges })).rejects.toThrow(
+          BadRequestException
+        );
+        await expect(
+          controller.bulkUpdateAttributes({
+            data: [{ type: "sitePolygons", id: "polygon-0" }],
+            selection,
+            attributeChanges
+          })
+        ).rejects.toThrow(BadRequestException);
+        expect(policyService.authorize).not.toHaveBeenCalled();
+      });
+    });
+
     it("should throw NotFoundException when no polygons are found", async () => {
       jest.spyOn(SitePolygon, "findAll").mockResolvedValue([]);
 
@@ -1133,7 +1190,8 @@ describe("SitePolygonsController", () => {
       expect(queueBulkAttributeUpdate).toHaveBeenCalledWith(sitePolygonBulkQueue, sitePolygons, {
         userId: 1,
         sitePolygonUuids: uuids,
-        attributeChanges
+        attributeChanges,
+        fromSelection: false
       });
       expect(sitePolygonCreationService.bulkUpdateSitePolygonAttributes).not.toHaveBeenCalled();
       expect(result).toBe(delayedJobResponse);
@@ -1497,6 +1555,49 @@ describe("SitePolygonsController", () => {
       expect(queueBulkDelete).toHaveBeenCalledWith(sitePolygonBulkQueue, sitePolygons);
       expect(sitePolygonService.bulkDeleteSitePolygons).not.toHaveBeenCalled();
       expect(result).toBe(delayedJobResponse);
+    });
+
+    describe("with a selection", () => {
+      const selection = { projectUuids: ["project-1"], hasOverlap: true };
+
+      it("authorizes every selected polygon and always queues the delete", async () => {
+        policyService.authorize.mockResolvedValue(undefined);
+        const selected = await buildSelection(3);
+        const findSelection = jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(selected);
+        const delayedJobResponse = buildDelayedJobResponse(new DelayedJob());
+        const queueBulkDelete = jest
+          .spyOn(SitePolygonBulkProcessor, "queueBulkDelete")
+          .mockResolvedValue(delayedJobResponse);
+
+        const result = await controller.bulkDelete({ selection });
+
+        expect(findSelection).toHaveBeenCalledWith(selection, expect.arrayContaining(["primaryUuid", "createdBy"]));
+        expect(policyService.authorize).toHaveBeenCalledWith("delete", selected);
+        expect(queueBulkDelete).toHaveBeenCalledWith(sitePolygonBulkQueue, selected);
+        expect(sitePolygonService.bulkDeleteSitePolygons).not.toHaveBeenCalled();
+        expect(result).toBe(delayedJobResponse);
+      });
+
+      it("does not delete anything when the user may not delete the selection", async () => {
+        policyService.authorize.mockRejectedValue(new UnauthorizedException());
+        jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(await buildSelection(2));
+        const queueBulkDelete = jest.spyOn(SitePolygonBulkProcessor, "queueBulkDelete");
+
+        await expect(controller.bulkDelete({ selection })).rejects.toThrow(UnauthorizedException);
+        expect(queueBulkDelete).not.toHaveBeenCalled();
+        expect(sitePolygonService.bulkDeleteSitePolygons).not.toHaveBeenCalled();
+      });
+
+      it("rejects an empty selection, and a body with neither or both of data and selection", async () => {
+        jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue([]);
+
+        await expect(controller.bulkDelete({ selection })).rejects.toThrow(BadRequestException);
+        await expect(controller.bulkDelete({})).rejects.toThrow(BadRequestException);
+        await expect(
+          controller.bulkDelete({ data: [{ type: "sitePolygons", id: "polygon-0" }], selection })
+        ).rejects.toThrow(BadRequestException);
+        expect(policyService.authorize).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -1,13 +1,10 @@
-import { ApiProperty, IntersectionType } from "@nestjs/swagger";
+import { ApiProperty } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsOptional, IsUUID, ValidateNested } from "class-validator";
 import { CreateDataDto, JsonApiBodyDto } from "@terramatch-microservices/common/util/json-api-update-dto";
 import { TransformBooleanString } from "@terramatch-microservices/common/decorators/transform-boolean-string.decorator";
 import { SITE_POLYGON_SORT_FIELDS, SitePolygonSortField } from "../../site-polygons/site-polygon-sort";
-import {
-  SitePolygonFilterAttributes,
-  SitePolygonScopeAttributes
-} from "../../site-polygons/dto/site-polygon-filter-attributes.dto";
+import { SitePolygonSelectionAttributes } from "../../site-polygons/dto/site-polygon-filter-attributes.dto";
 
 export const SITE_POLYGON_EXPORT_FORMATS = ["geojson", "csv"] as const;
 export type SitePolygonExportFormat = (typeof SITE_POLYGON_EXPORT_FORMATS)[number];
@@ -29,8 +26,9 @@ export class GeoJsonExportSort {
   direction?: "ASC" | "DESC";
 }
 
-// The scope and table filters, validated the same way as the index endpoints so an export matches what the table shows.
-export class GeoJsonExportAttributes extends IntersectionType(SitePolygonScopeAttributes, SitePolygonFilterAttributes) {
+// The scope, table filters and exclusions of a Select All, validated the same way as the bulk actions so an export
+// matches what the table shows.
+export class GeoJsonExportAttributes extends SitePolygonSelectionAttributes {
   @ApiProperty({
     required: false,
     type: GeoJsonExportSort,

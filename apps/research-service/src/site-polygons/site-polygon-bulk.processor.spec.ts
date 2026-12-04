@@ -175,6 +175,23 @@ describe("SitePolygonBulkProcessor", () => {
       expect(payload).toBe(document);
     });
 
+    it("reports counts instead of every polygon for a selection", async () => {
+      const sitePolygons = await Promise.all([SitePolygonFactory.build(), SitePolygonFactory.build()]);
+      sitePolygonBulkUpdateService.updateStatus.mockResolvedValue(sitePolygons);
+      const data = sitePolygons.map(({ uuid }) => ({ type: "sitePolygons", id: uuid }));
+      const job = {
+        name: BULK_STATUS_UPDATE,
+        data: { delayedJobId: 4, userId: 3, status: "approved", data, skippedCount: 5 }
+      } as Job<BulkStatusUpdateJobData>;
+
+      const { processedContent, progressMessage, payload } = await processor.processDelayedJob(job);
+
+      expect(sitePolygonsService.buildLightDocument).not.toHaveBeenCalled();
+      expect(processedContent).toBe(2);
+      expect(progressMessage).toBe("2 updated, 5 skipped as not eligible");
+      expect(serialize(payload)).toEqual(expect.objectContaining({ data: [] }));
+    });
+
     it("updates the attributes and returns the endpoint's light DTO document", async () => {
       const newVersions = await Promise.all([SitePolygonFactory.build(), SitePolygonFactory.build()]);
       sitePolygonBulkUpdateService.updateAttributes.mockResolvedValue(newVersions);

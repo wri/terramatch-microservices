@@ -205,6 +205,7 @@ export class ReportGenerationService {
       where: {
         organisationId,
         status: { [Op.ne]: "draft" },
+        isArchived: false,
         frameworkKey: { [Op.in]: [...FINANCIAL_REPORT_FRAMEWORKS] }
       },
       attributes: ["frameworkKey"],
@@ -279,7 +280,8 @@ export class ReportGenerationService {
   }
 
   /**
-   * Creates annual financial reports for each organisation with projects in the given framework.
+   * Creates annual financial reports for each organisation with non-draft, non-archived projects in the
+   * given framework.
    * Runs on the same schedule as project/site/nursery reports but independently (no Task entity).
    * taskDueAt is the project report due date (typically Jan 31) used to derive the generation year;
    * financial report due_at is always July 30 of that year.
@@ -305,7 +307,7 @@ export class ReportGenerationService {
     const organisationIds = uniq(
       (
         await Project.findAll({
-          where: { frameworkKey, status: { [Op.ne]: "draft" }, organisationId: { [Op.ne]: null } },
+          where: { frameworkKey, status: { [Op.ne]: "draft" }, isArchived: false, organisationId: { [Op.ne]: null } },
           attributes: ["organisationId"]
         })
       )

@@ -27,21 +27,20 @@ import { streamZip } from "@terramatch-microservices/common/util/zip-stream";
 import { normalizedFileName } from "@terramatch-microservices/common/util/fileNames";
 import { FeatureCollection } from "geojson";
 import { Response } from "express";
-import { isEmpty } from "lodash";
 import "multer";
 
 const KML_CONTENT_TYPE = "application/vnd.google-earth.kml+xml";
 const KMZ_CONTENT_TYPE = "application/vnd.google-earth.kmz";
 
+// Matches the name the website has always given the GeoJSON plot download.
 const setPlotDownloadHeaders = (
   response: Response,
   { polyName }: SitePolygon,
-  sitePolygonUuid: string,
   contentType: string,
   extension: string
 ) => {
-  const name = polyName?.trim() ?? "";
-  const fileName = normalizedFileName(`${isEmpty(name) ? sitePolygonUuid : name} ANR plots`, extension);
+  const baseName = `${polyName ?? "polygon"}_anr_monitoring_plots`.toLowerCase().replace(/\s+/g, "_");
+  const fileName = normalizedFileName(baseName, extension);
   response.set({
     "Content-Type": contentType,
     "Content-Disposition": `attachment; filename="${encodeURIComponent(fileName)}"`,
@@ -117,7 +116,7 @@ export class AnrPlotGeometryController {
     const { sitePolygon, plot } = await this.requireReadablePlot(sitePolygonUuid);
 
     const kml = this.anrPlotGeometryService.buildPlotKml(plot);
-    setPlotDownloadHeaders(response, sitePolygon, sitePolygonUuid, KML_CONTENT_TYPE, ".kml");
+    setPlotDownloadHeaders(response, sitePolygon, KML_CONTENT_TYPE, ".kml");
     response.send(kml);
   }
 
@@ -140,7 +139,7 @@ export class AnrPlotGeometryController {
     const { sitePolygon, plot } = await this.requireReadablePlot(sitePolygonUuid);
 
     const kml = this.anrPlotGeometryService.buildPlotKml(plot);
-    setPlotDownloadHeaders(response, sitePolygon, sitePolygonUuid, KMZ_CONTENT_TYPE, ".kmz");
+    setPlotDownloadHeaders(response, sitePolygon, KMZ_CONTENT_TYPE, ".kmz");
     await streamZip(response, async archive => {
       archive.append(kml, { name: "doc.kml" });
     });

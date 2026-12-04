@@ -1,9 +1,19 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  UnauthorizedException
+} from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { ValidationService } from "./validation.service";
 import { ValidationDto } from "./dto/validation.dto";
 import { ValidationCriteriaDto } from "./dto/validation-criteria.dto";
-import { ValidationRequestBody } from "./dto/validation-request.dto";
+import { ValidationRequestAttributes, ValidationRequestBody } from "./dto/validation-request.dto";
 import { ValidationSummaryDto } from "./dto/validation-summary.dto";
 import { SiteValidationRequestBody } from "./dto/site-validation-request.dto";
 import { GeometryValidationRequestBody } from "./dto/geometry-validation-request.dto";
@@ -19,15 +29,22 @@ import {
 } from "@terramatch-microservices/database/constants";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import { DelayedJob, Site } from "@terramatch-microservices/database/entities";
+import { DelayedJob, Site, SitePolygon } from "@terramatch-microservices/database/entities";
 import { DelayedJobDto } from "@terramatch-microservices/common/dto/delayed-job.dto";
 import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
+import { PolicyService } from "@terramatch-microservices/common";
+import { isNotNull } from "@terramatch-microservices/database/types/array";
+import { Op } from "sequelize";
+import { findSitePolygonSelection } from "../site-polygons/site-polygon-scope-filters";
+
+const POLICY_ATTRIBUTES: (keyof SitePolygon)[] = ["id", "siteUuid", "createdBy"];
 
 @Controller("validations/v3")
 @ApiTags("Validations")
 export class ValidationController {
   constructor(
     private readonly validationService: ValidationService,
+    private readonly policyService: PolicyService,
     @InjectQueue("validation") private readonly validationQueue: Queue
   ) {}
 
@@ -37,10 +54,12 @@ export class ValidationController {
     summary: "Get validation data for a single polygon"
   })
   @JsonApiResponse(ValidationDto)
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(NotFoundException, {
     description: "Polygon not found"
   })
   async getPolygonValidation(@Param("polygonUuid") polygonUuid: string) {
+    await this.policyService.authorize("read", SitePolygon);
     const validation = await this.validationService.getPolygonValidation(polygonUuid);
     return buildJsonApi(ValidationDto).addData(polygonUuid, validation);
   }
@@ -51,6 +70,7 @@ export class ValidationController {
     summary: "Get validation data for all polygons in a site"
   })
   @JsonApiResponse(ValidationDto)
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(NotFoundException, {
     description: "Site not found or has no polygons"
   })
@@ -58,6 +78,7 @@ export class ValidationController {
     description: "Invalid pagination parameters"
   })
   async getSiteValidation(@Param("siteUuid") siteUuid: string, @Query() query: SiteValidationQueryDto) {
+    await this.policyService.authorize("read", SitePolygon);
     const pageSize = query.page?.size ?? MAX_PAGE_SIZE;
     const pageNumber = query.page?.number ?? 1;
 
@@ -89,14 +110,18 @@ export class ValidationController {
   @Post("polygonValidations")
   @ApiOperation({
     operationId: "createPolygonValidations",
-    summary: "Start asynchronous validation for multiple polygons"
+    summary: "Start asynchronous validation for multiple polygons",
+    description: `Provide exactly one of polygonUuids or selection. selection validates every polygon matching its
+    filters, minus excludeUuids. The user must be allowed to update every site polygon that is validated.`
   })
   @JsonApiResponse([ValidationSummaryDto, DelayedJobDto])
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(BadRequestException, {
     description: "Invalid validation request"
   })
   async createPolygonValidations(@Body() payload: ValidationRequestBody) {
     const request = payload.data.attributes;
+    const polygonUuids = await this.authorizedPolygonUuids(request);
 
     const validationTypes =
       request.validationTypes == null || request.validationTypes.length === 0
@@ -106,19 +131,45 @@ export class ValidationController {
     const delayedJob = await DelayedJob.create({
       isAcknowledged: false,
       name: "Polygon Validation",
-      totalContent: request.polygonUuids.length,
+      totalContent: polygonUuids.length,
       processedContent: 0,
       progressMessage: "Starting validation...",
       createdBy: UserContext.authenticatedUserId
     });
 
     await this.validationQueue.add("polygonValidation", {
-      polygonUuids: request.polygonUuids,
+      polygonUuids,
       validationTypes,
       delayedJobId: delayedJob.id
     });
 
     return buildDelayedJobResponse(delayedJob);
+  }
+
+  private async authorizedPolygonUuids({ polygonUuids, selection }: ValidationRequestAttributes) {
+    if (polygonUuids != null && selection != null) {
+      throw new BadRequestException("Provide only one of polygonUuids or selection.");
+    }
+
+    if (selection != null) {
+      const sitePolygons = await findSitePolygonSelection(selection, [...POLICY_ATTRIBUTES, "polygonUuid"]);
+      await this.policyService.authorize("update", sitePolygons);
+      const selectedPolygonUuids = sitePolygons.map(({ polygonUuid }) => polygonUuid).filter(isNotNull);
+      if (selectedPolygonUuids.length === 0) {
+        throw new BadRequestException("No polygons match the selection.");
+      }
+      return selectedPolygonUuids;
+    }
+
+    if (polygonUuids == null) {
+      throw new BadRequestException("Provide one of polygonUuids or selection.");
+    }
+    const sitePolygons = await SitePolygon.findAll({
+      where: { polygonUuid: { [Op.in]: polygonUuids } },
+      attributes: POLICY_ATTRIBUTES
+    });
+    await this.policyService.authorize("update", sitePolygons);
+    return polygonUuids;
   }
 
   @Post("sites/:siteUuid/validation")
@@ -127,6 +178,7 @@ export class ValidationController {
     summary: "Start asynchronous validation for all polygons in a site"
   })
   @JsonApiResponse([ValidationSummaryDto, DelayedJobDto])
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(NotFoundException, {
     description: "Site not found or has no polygons"
   })
@@ -136,6 +188,10 @@ export class ValidationController {
   async createSiteValidation(@Param("siteUuid") siteUuid: string, @Body() payload: SiteValidationRequestBody) {
     const request = payload.data.attributes;
 
+    await this.policyService.authorize(
+      "update",
+      await SitePolygon.findAll({ where: { siteUuid, isActive: true }, attributes: POLICY_ATTRIBUTES })
+    );
     const polygonUuids = await this.validationService.getSitePolygonUuids(siteUuid);
 
     if (polygonUuids.length === 0) {
@@ -214,10 +270,12 @@ export class ValidationController {
     camelCase takes precedence if both formats are present for the same property.`
   })
   @JsonApiResponse(ValidationDto)
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
   @ExceptionResponse(BadRequestException, {
     description: "Invalid validation request or malformed GeoJSON"
   })
   async validateGeometries(@Body() payload: GeometryValidationRequestBody) {
+    await this.policyService.authorize("create", SitePolygon);
     const request = payload.data.attributes;
 
     const validationTypes =

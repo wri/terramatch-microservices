@@ -58,6 +58,7 @@ import { Queue } from "bullmq";
 import { DelayedJobDto } from "@terramatch-microservices/common/dto/delayed-job.dto";
 import { BULK_ASYNC_THRESHOLD, SITE_POLYGON_BULK_QUEUE, SitePolygonBulkProcessor } from "./site-polygon-bulk.processor";
 import { SitePolygonBulkUpdateService } from "./site-polygon-bulk-update.service";
+import { findSitePolygonSelection } from "./site-polygon-scope-filters";
 import { GeometryUploadJobData } from "./geometry-upload.processor";
 import { isNumberPage } from "@terramatch-microservices/common/dto/page.dto";
 import {
@@ -585,30 +586,72 @@ export class SitePolygonsController {
   @ApiOperation({
     operationId: "updateSitePolygonStatus",
     summary: "Update the status of the list of site polygons",
-    description: `Update the status of the list of site polygons.
+    description: `Update the status of the site polygons in data, or of every polygon matching selection.
 
-    Up to ${BULK_ASYNC_THRESHOLD} polygons are updated in the request. Larger selections return a delayed job.`
+    With data, every polygon must be eligible for the status, or the request fails. Up to ${BULK_ASYNC_THRESHOLD}
+    polygons are updated in the request; larger lists return a delayed job.
+
+    With selection, polygons that are not eligible for the status are skipped, and the request always returns a
+    delayed job that reports the updated and skipped counts.`
   })
   @JsonApiResponse([{ data: SitePolygonLightDto, hasMany: true }, DelayedJobDto])
   @ExceptionResponse(UnauthorizedException, { description: "Authentication failed." })
-  @ExceptionResponse(BadRequestException, { description: "Invalid request data." })
+  @ExceptionResponse(BadRequestException, {
+    description: "Invalid request data, or no polygon in the selection is eligible for the status."
+  })
   @ExceptionResponse(NotFoundException, { description: "At least one of the site polygons was not found." })
   async updateBulkStatus(@Param("status") status: string, @Body() request: SitePolygonStatusBulkUpdateBodyDto) {
     if (!isPolygonStatus(status)) {
       throw new BadRequestException(`Invalid polygon status: ${status}`);
     }
 
-    await this.policyService.authorize("update", SitePolygon);
+    const { data, selection, comment } = request;
+    if (data != null && selection != null) {
+      throw new BadRequestException("Provide only one of data or selection.");
+    }
+
     const userId = this.policyService.userId as number;
-    const { data, comment } = request;
+    if (selection != null) {
+      const selected = await findSitePolygonSelection(selection, [
+        "id",
+        "uuid",
+        "siteUuid",
+        "createdBy",
+        "status",
+        "validationStatus"
+      ]);
+      await this.policyService.authorize("update", selected);
+
+      const eligible = this.sitePolygonService.filterEligibleForStatus(status, selected);
+      if (eligible.length === 0) {
+        throw new BadRequestException(`None of the ${selected.length} selected polygons can be set to ${status}.`);
+      }
+      return await SitePolygonBulkProcessor.queueBulkStatusUpdate(this.sitePolygonBulkQueue, eligible, {
+        userId,
+        status,
+        data: eligible.map(({ uuid }) => ({ type: "sitePolygons", id: uuid })),
+        comment,
+        skippedCount: selected.length - eligible.length
+      });
+    }
+
+    if (data == null) {
+      throw new BadRequestException("Provide one of data or selection.");
+    }
+    const uuids = data.map(({ id }) => id);
+    const sitePolygons = await SitePolygon.findAll({
+      where: { uuid: { [Op.in]: uuids } },
+      attributes: ["id", "uuid", "siteUuid", "createdBy"]
+    });
+    const foundUuids = new Set(sitePolygons.map(({ uuid }) => uuid));
+    const missingUuids = uuids.filter(uuid => !foundUuids.has(uuid));
+    if (missingUuids.length > 0) {
+      throw new NotFoundException(`Site polygons not found for UUIDs: ${missingUuids.join(", ")}`);
+    }
+    await this.policyService.authorize("update", sitePolygons);
 
     if (data.length > BULK_ASYNC_THRESHOLD) {
-      const uuids = data.map(({ id }) => id);
       await this.sitePolygonService.assertStatusUpdateAllowed(status, uuids);
-      const sitePolygons = await SitePolygon.findAll({
-        where: { uuid: { [Op.in]: uuids } },
-        attributes: ["siteUuid"]
-      });
       return await SitePolygonBulkProcessor.queueBulkStatusUpdate(this.sitePolygonBulkQueue, sitePolygons, {
         userId,
         status,

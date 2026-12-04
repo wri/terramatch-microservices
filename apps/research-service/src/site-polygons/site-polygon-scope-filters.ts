@@ -1,8 +1,14 @@
 import { BadRequestException } from "@nestjs/common";
+import { Op } from "sequelize";
+import { SitePolygon } from "@terramatch-microservices/database/entities";
+import { batchFindAll } from "@terramatch-microservices/common/util/batch-find-all";
 import { SitePolygonMapIndexQueryDto } from "./dto/site-polygon-map-index-query.dto";
 import { SitePolygonColumnQueryBuilder } from "./site-polygon-column-query.builder";
 import { SitePolygonMapIndexQueryBuilder } from "./site-polygon-map-index-query.builder";
 import { hasProjectContextFilters } from "./project-context-filters";
+import { SitePolygonSelectionAttributes } from "./dto/site-polygon-filter-attributes.dto";
+
+const SELECTION_BATCH_SIZE = 1000;
 
 const nonEmpty = <T>(value: T[] | null | undefined): T[] | undefined =>
   value != null && value.length > 0 ? value : undefined;
@@ -123,4 +129,26 @@ export async function applySitePolygonFilters(
     .filterHasDisturbance(query.hasDisturbance);
 
   if (query.search != null) await builder.addSearch(query.search, nonEmpty(query.searchFields));
+}
+
+export async function findSitePolygonSelection(
+  { projectUuids, siteUuids, excludeUuids, ...filters }: SitePolygonSelectionAttributes,
+  attributes: (keyof SitePolygon)[]
+): Promise<SitePolygon[]> {
+  if ((projectUuids == null) === (siteUuids == null)) {
+    throw new BadRequestException("A selection must provide exactly one of projectUuids or siteUuids.");
+  }
+
+  const builder = new SitePolygonColumnQueryBuilder(SELECTION_BATCH_SIZE).attributes(attributes);
+  if (projectUuids != null) await builder.filterProjectUuids(projectUuids);
+  if (siteUuids != null) await builder.filterSiteUuids(siteUuids);
+  await applySitePolygonFilters(builder, filters);
+  const exclusions = nonEmpty(excludeUuids);
+  if (exclusions != null) builder.where({ uuid: { [Op.notIn]: exclusions } });
+
+  const sitePolygons: SitePolygon[] = [];
+  for await (const batch of batchFindAll(builder)) {
+    sitePolygons.push(...batch);
+  }
+  return sitePolygons;
 }

@@ -9,8 +9,12 @@ import { ValidationRequestBody } from "./dto/validation-request.dto";
 import { SiteValidationRequestBody } from "./dto/site-validation-request.dto";
 import { GeometryValidationRequestBody } from "./dto/geometry-validation-request.dto";
 import { getQueueToken } from "@nestjs/bullmq";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { DelayedJob, Site } from "@terramatch-microservices/database/entities";
+import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { DelayedJob, Site, SitePolygon } from "@terramatch-microservices/database/entities";
+import { createMock, DeepMocked } from "@golevelup/ts-jest";
+import { PolicyService } from "@terramatch-microservices/common";
+import { SitePolygonFactory } from "@terramatch-microservices/database/factories";
+import * as scopeFilters from "../site-polygons/site-polygon-scope-filters";
 import {
   CRITERIA_ID_TO_VALIDATION_TYPE,
   NON_PERSISTENT_VALIDATION_TYPES,
@@ -20,6 +24,7 @@ import {
 
 describe("ValidationController", () => {
   let controller: ValidationController;
+  let policyService: DeepMocked<PolicyService>;
 
   const sampleValidation = new ValidationDto();
   populateDto(sampleValidation, {
@@ -121,6 +126,8 @@ describe("ValidationController", () => {
       name: "Test Site"
     } as unknown as Site);
 
+    jest.spyOn(SitePolygon, "findAll").mockResolvedValue([]);
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ValidationController],
       providers: [
@@ -131,11 +138,16 @@ describe("ValidationController", () => {
         {
           provide: getQueueToken("validation"),
           useValue: mockQueue
-        }
+        },
+        { provide: PolicyService, useValue: (policyService = createMock<PolicyService>()) }
       ]
     }).compile();
 
     controller = module.get<ValidationController>(ValidationController);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it("should be defined", () => {
@@ -261,6 +273,105 @@ describe("ValidationController", () => {
         "polygonValidation",
         expect.objectContaining({ validationTypes: VALIDATION_TYPES, polygonUuids: ["polygon-1"] })
       );
+    });
+  });
+
+  describe("createPolygonValidations authorization and selection", () => {
+    const buildRequest = (attributes: ValidationRequestBody["data"]["attributes"]): ValidationRequestBody => ({
+      data: { type: "validations", attributes }
+    });
+
+    it("authorizes an update on the site polygons behind the requested polygon UUIDs", async () => {
+      const sitePolygon = await SitePolygonFactory.build({ polygonUuid: "polygon-1" });
+      jest.spyOn(SitePolygon, "findAll").mockResolvedValue([sitePolygon]);
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+      mockUserContext({ userId: 1 });
+
+      await expect(controller.createPolygonValidations(buildRequest({ polygonUuids: ["polygon-1"] }))).rejects.toThrow(
+        UnauthorizedException
+      );
+      expect(policyService.authorize).toHaveBeenCalledWith("update", [sitePolygon]);
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("validates every polygon in the selection", async () => {
+      const selected = [
+        await SitePolygonFactory.build({ polygonUuid: "polygon-1" }),
+        await SitePolygonFactory.build({ polygonUuid: "polygon-2" })
+      ];
+      const selection = { siteUuids: ["site-1"], hasOverlap: true };
+      const findSelection = jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(selected);
+      mockUserContext({ userId: 1 });
+
+      await controller.createPolygonValidations(buildRequest({ selection }));
+
+      expect(findSelection).toHaveBeenCalledWith(selection, expect.arrayContaining(["polygonUuid"]));
+      expect(policyService.authorize).toHaveBeenCalledWith("update", selected);
+      expect(mockQueue.add).toHaveBeenCalledWith(
+        "polygonValidation",
+        expect.objectContaining({ polygonUuids: ["polygon-1", "polygon-2"], validationTypes: VALIDATION_TYPES })
+      );
+    });
+
+    it("rejects an empty selection", async () => {
+      jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue([]);
+      mockUserContext({ userId: 1 });
+
+      await expect(
+        controller.createPolygonValidations(buildRequest({ selection: { siteUuids: ["site-1"] } }))
+      ).rejects.toThrow(BadRequestException);
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("requires exactly one of polygonUuids or selection", async () => {
+      mockUserContext({ userId: 1 });
+
+      await expect(controller.createPolygonValidations(buildRequest({}))).rejects.toThrow(BadRequestException);
+      await expect(
+        controller.createPolygonValidations(
+          buildRequest({ polygonUuids: ["polygon-1"], selection: { siteUuids: ["site-1"] } })
+        )
+      ).rejects.toThrow(BadRequestException);
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("endpoint authorization", () => {
+    beforeEach(() => {
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+      mockUserContext({ userId: 1 });
+    });
+
+    it("authorizes reading a polygon validation", async () => {
+      await expect(controller.getPolygonValidation("polygon-1")).rejects.toThrow(UnauthorizedException);
+      expect(policyService.authorize).toHaveBeenCalledWith("read", SitePolygon);
+    });
+
+    it("authorizes reading a site validation", async () => {
+      await expect(controller.getSiteValidation("site-1", {} as SiteValidationQueryDto)).rejects.toThrow(
+        UnauthorizedException
+      );
+      expect(policyService.authorize).toHaveBeenCalledWith("read", SitePolygon);
+    });
+
+    it("authorizes an update on the site's polygons before validating the site", async () => {
+      const sitePolygon = await SitePolygonFactory.build();
+      jest.spyOn(SitePolygon, "findAll").mockResolvedValue([sitePolygon]);
+
+      await expect(
+        controller.createSiteValidation("site-1", { data: { type: "validations", attributes: {} } })
+      ).rejects.toThrow(UnauthorizedException);
+      expect(policyService.authorize).toHaveBeenCalledWith("update", [sitePolygon]);
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("authorizes creating polygons before validating raw geometries", async () => {
+      await expect(
+        controller.validateGeometries({
+          data: { type: "geometryValidations", attributes: { geometries: [] } }
+        } as unknown as GeometryValidationRequestBody)
+      ).rejects.toThrow(UnauthorizedException);
+      expect(policyService.authorize).toHaveBeenCalledWith("create", SitePolygon);
     });
   });
 

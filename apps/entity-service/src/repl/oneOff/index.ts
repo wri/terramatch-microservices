@@ -55,3 +55,4 @@ export { renameFrameworks } from "./2026-11-05-renameFrameworks";
 export { createOrganisationForm } from "./2026-11-12-createOrganisationForm";
 export { generateSrpReports } from "./2026-12-01-generateSrpReports";
 export { convertProfileImagePositionToRatio } from "./2026-12-02-convertProfileImagePositionToRatio";
+export { migrateProjectStates } from "./2026-12-03-migrateProjectStates";

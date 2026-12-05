@@ -1,6 +1,8 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { CreateDataDto, JsonApiBulkBodyDto } from "@terramatch-microservices/common/util/json-api-update-dto";
-import { IsBoolean, IsNumber, IsObject, IsOptional, IsString, IsUrl } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsString, IsUrl, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
+import { ProfileImagePositionDto } from "@terramatch-microservices/common/dto/profile-image-position.dto";
 
 export class MediaRequestBulkAttributes {
   @IsString()
@@ -32,10 +34,16 @@ export class MediaRequestBulkAttributes {
   @ApiProperty({ type: Number, nullable: true, description: "The profile image scale" })
   profileImageScale: number | null;
 
-  @IsObject()
+  @ValidateNested()
+  @Type(() => ProfileImagePositionDto)
   @IsOptional()
-  @ApiProperty({ type: Object, nullable: true, description: "The profile image position" })
-  profileImagePosition: object | null;
+  @ApiProperty({
+    type: ProfileImagePositionDto,
+    required: false,
+    nullable: true,
+    description: "The profile image position"
+  })
+  profileImagePosition?: ProfileImagePositionDto | null;
 }
 
 export class MediaRequestBulkBody extends JsonApiBulkBodyDto(

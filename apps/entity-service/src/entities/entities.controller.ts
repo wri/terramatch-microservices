@@ -30,6 +30,7 @@ import { SiteFullDto, SiteLightDto } from "./dto/site.dto";
 import {
   EntityIndexParamsDto,
   NurseriesMetaParamsDto,
+  ProjectsMetaParamsDto,
   ReportsMetaParamsDto,
   SitesMetaParamsDto
 } from "./dto/entity-index-params.dto";
@@ -83,8 +84,10 @@ import {
   ProjectSitesMetaDto,
   SitesMetaQueryDto
 } from "./dto/nurseries-meta.dto";
+import { ProjectMetaDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 import { ReportCountsDto } from "./dto/report-counts.dto";
 import { EntityCountsDto, EntityCountsQueryDto } from "./dto/entity-counts.dto";
+import { EntitySearchParamsDto, EntitySearchQueryDto, EntitySearchResultDto } from "./dto/entity-search.dto";
 
 const ASSET_EXPORT_ENTITIES: EntityType[] = [
   "projects",
@@ -229,6 +232,38 @@ export class EntitiesController {
     const processor = this.entitiesService.createEntityProcessor(entity);
     const document = buildJsonApi(ProjectSitesMetaDto, { pagination: "number" });
     await processor.addSitesMetaIndex(document, query);
+    return document;
+  }
+
+  @Get(":entity/projectsMeta")
+  @ApiOperation({
+    operationId: "entityProjectsMetaIndex",
+    summary: "Get a paginated and filtered list of project meta for the My Projects index."
+  })
+  @JsonApiResponse({ data: ProjectMetaDto, pagination: "number" })
+  @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
+  async entityProjectsMetaIndex(@Param() { entity }: ProjectsMetaParamsDto, @Query() query: ProjectsMetaQueryDto) {
+    const processor = this.entitiesService.createEntityProcessor(entity);
+    const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
+    await processor.addProjectsMetaIndex(document, query);
+    return document;
+  }
+
+  @Get(":entity/fuzzySearch")
+  @ApiOperation({
+    operationId: "entityFuzzySearch",
+    summary:
+      "Search entity names, matching the search text anywhere in the name. Returns up to 10 entities that " +
+      "the current user has access to, with the shortest matching names first."
+  })
+  @JsonApiResponse({ data: EntitySearchResultDto, hasMany: true })
+  @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
+  async entityFuzzySearch(@Param() { entity }: EntitySearchParamsDto, @Query() { search }: EntitySearchQueryDto) {
+    const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+    await this.entitiesService.addFuzzySearchResults(document, entity, search);
+    document.addIndex({ requestPath: `/entities/v3/${entity}/fuzzySearch${getStableRequestQuery({ search })}` });
     return document;
   }
 

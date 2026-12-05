@@ -33,6 +33,7 @@ import { Queue } from "bullmq";
 import { EntityTranslationsService } from "./entity-translations.service";
 import { LocalizationService } from "@terramatch-microservices/common/localization/localization.service";
 import { ReportCountsQueryDto, ReportsMetaQueryDto } from "./dto/report-counts-query.dto";
+import { ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 
 export class StubProcessor extends EntityProcessor<Project, ProjectLightDto, ProjectFullDto, EntityUpdateData> {
   LIGHT_DTO = ProjectLightDto;
@@ -163,6 +164,25 @@ describe("EntitiesController", () => {
       const result = serialize(await controller.entityReportsMetaIndex({ entity: "projects" }, query));
       expect(addReportsMetaIndex).toHaveBeenCalledWith(expect.anything(), query);
       expect(result.meta.resourceType).toBe("projectReportsMetas");
+    });
+  });
+
+  describe("entityProjectsMetaIndex", () => {
+    it("should return the projects meta index document", async () => {
+      const addProjectsMetaIndex = jest.spyOn(processor, "addProjectsMetaIndex").mockResolvedValue();
+      const query: ProjectsMetaQueryDto = { page: { number: 2 }, status: ["approved"] };
+      const result = serialize(await controller.entityProjectsMetaIndex({ entity: "projects" }, query));
+      expect(addProjectsMetaIndex).toHaveBeenCalledWith(expect.anything(), query);
+      expect(result.meta.resourceType).toBe("projectMetas");
+    });
+  });
+
+  describe("entityFuzzySearch", () => {
+    it("should add the search results to the document", async () => {
+      entitiesService().addFuzzySearchResults.mockResolvedValue();
+      const result = serialize(await controller.entityFuzzySearch({ entity: "sites" }, { search: "fore" }));
+      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(expect.anything(), "sites", "fore");
+      expect(result.meta.resourceType).toBe("entitySearchResults");
     });
   });
 

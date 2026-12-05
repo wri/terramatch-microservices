@@ -46,6 +46,7 @@ import { SitePolygonSummaryDto } from "./dto/site-polygon-summary.dto";
 import { SitePolygonSummaryQueryDto } from "./dto/site-polygon-summary-query.dto";
 import { SitePolygonBulkUpdateService } from "./site-polygon-bulk-update.service";
 import { BULK_ASYNC_THRESHOLD, SITE_POLYGON_BULK_QUEUE, SitePolygonBulkProcessor } from "./site-polygon-bulk.processor";
+import * as scopeFilters from "./site-polygon-scope-filters";
 
 function getSharedSequelize(): Sequelize {
   const connection = User.sequelize;
@@ -1158,6 +1159,9 @@ describe("SitePolygonsController", () => {
   });
 
   describe("bulkStatusUpdate", () => {
+    const mockFoundPolygons = (sitePolygons: SitePolygon[]) =>
+      jest.spyOn(SitePolygon, "findAll").mockResolvedValue(sitePolygons);
+
     it("should throw BadRequestException for invalid status", async () => {
       await expect(
         controller.updateBulkStatus("not-a-status", {
@@ -1168,21 +1172,45 @@ describe("SitePolygonsController", () => {
       expect(policyService.authorize).not.toHaveBeenCalled();
     });
 
-    it("should throw UnauthorizedException when user is not authorized", async () => {
+    it("should require exactly one of data or selection", async () => {
+      await expect(controller.updateBulkStatus("approved", {})).rejects.toThrow(BadRequestException);
+      await expect(
+        controller.updateBulkStatus("approved", {
+          data: [{ type: "sitePolygons", id: "1234" }],
+          selection: { siteUuids: ["site-1"] }
+        })
+      ).rejects.toThrow(BadRequestException);
+      expect(policyService.authorize).not.toHaveBeenCalled();
+    });
+
+    it("should throw NotFoundException when a site polygon is missing", async () => {
+      mockFoundPolygons([]);
+      await expect(
+        controller.updateBulkStatus("approved", { data: [{ type: "sitePolygons", id: "1234" }] })
+      ).rejects.toThrow(NotFoundException);
+      expect(policyService.authorize).not.toHaveBeenCalled();
+    });
+
+    it("should authorize each requested site polygon", async () => {
+      const sitePolygon = await SitePolygonFactory.build();
+      mockFoundPolygons([sitePolygon]);
       policyService.authorize.mockRejectedValue(new UnauthorizedException());
       await expect(
         controller.updateBulkStatus("pending-approval", {
           comment: "comment",
-          data: [{ type: "sitePolygons", id: "1234" }]
+          data: [{ type: "sitePolygons", id: sitePolygon.uuid }]
         })
       ).rejects.toThrow(UnauthorizedException);
+      expect(policyService.authorize).toHaveBeenCalledWith("update", [sitePolygon]);
     });
 
     it("should call updateBulkStatus on sitePolygonService", async () => {
       policyService.authorize.mockResolvedValue(undefined);
       const userParams = { id: 1, firstName: "Test", lastName: "User", emailAddress: "test@example.com" };
       jest.spyOn(User, "findByPk").mockResolvedValue(userParams as User);
-      const data = [{ type: "sitePolygons", id: "1234" }];
+      const sitePolygon = await SitePolygonFactory.build();
+      mockFoundPolygons([sitePolygon]);
+      const data = [{ type: "sitePolygons", id: sitePolygon.uuid }];
       Object.defineProperty(policyService, "userId", { value: userParams.id });
       await controller.updateBulkStatus("pending-approval", { comment: "comment", data });
       expect(sitePolygonService.updateBulkStatus).toHaveBeenCalledWith("pending-approval", data, "comment", userParams);
@@ -1192,6 +1220,7 @@ describe("SitePolygonsController", () => {
       policyService.authorize.mockResolvedValue(undefined);
       jest.spyOn(User, "findByPk").mockResolvedValue(null);
       const sitePolygon = await SitePolygonFactory.build();
+      mockFoundPolygons([sitePolygon]);
       sitePolygonService.updateBulkStatus.mockResolvedValue([sitePolygon]);
       const document = buildJsonApi(SitePolygonLightDto);
       sitePolygonService.buildLightDocument.mockResolvedValue(document);
@@ -1205,11 +1234,11 @@ describe("SitePolygonsController", () => {
       expect(result).toBe(document);
     });
 
-    it("should validate and queue a delayed job for a selection over the threshold", async () => {
+    it("should validate and queue a delayed job for a list over the threshold", async () => {
       policyService.authorize.mockResolvedValue(undefined);
       Object.defineProperty(policyService, "userId", { value: 1 });
       const sitePolygons = await buildSelection(BULK_ASYNC_THRESHOLD + 1);
-      jest.spyOn(SitePolygon, "findAll").mockResolvedValue(sitePolygons);
+      mockFoundPolygons(sitePolygons);
       const delayedJobResponse = buildDelayedJobResponse(new DelayedJob());
       const queueBulkStatusUpdate = jest
         .spyOn(SitePolygonBulkProcessor, "queueBulkStatusUpdate")
@@ -1235,6 +1264,7 @@ describe("SitePolygonsController", () => {
     it("should reject an ineligible submission over the threshold without queueing it", async () => {
       policyService.authorize.mockResolvedValue(undefined);
       const sitePolygons = await buildSelection(BULK_ASYNC_THRESHOLD + 1);
+      mockFoundPolygons(sitePolygons);
       sitePolygonService.assertStatusUpdateAllowed.mockRejectedValue(new BadRequestException("Ineligible UUIDs"));
       const queueBulkStatusUpdate = jest.spyOn(SitePolygonBulkProcessor, "queueBulkStatusUpdate");
 
@@ -1244,6 +1274,56 @@ describe("SitePolygonsController", () => {
         })
       ).rejects.toThrow(BadRequestException);
       expect(queueBulkStatusUpdate).not.toHaveBeenCalled();
+    });
+
+    describe("with a selection", () => {
+      const selection = { projectUuids: ["project-1"], validationStatus: ["passed"] };
+
+      it("should authorize the selected polygons and queue only the eligible ones", async () => {
+        policyService.authorize.mockResolvedValue(undefined);
+        Object.defineProperty(policyService, "userId", { value: 1 });
+        const selected = await buildSelection(3);
+        const findSelection = jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(selected);
+        const eligible = selected.slice(0, 2);
+        sitePolygonService.filterEligibleForStatus.mockReturnValue(eligible);
+        const delayedJobResponse = buildDelayedJobResponse(new DelayedJob());
+        const queueBulkStatusUpdate = jest
+          .spyOn(SitePolygonBulkProcessor, "queueBulkStatusUpdate")
+          .mockResolvedValue(delayedJobResponse);
+
+        const result = await controller.updateBulkStatus("approved", { selection, comment: "All good" });
+
+        expect(findSelection).toHaveBeenCalledWith(selection, expect.arrayContaining(["uuid", "validationStatus"]));
+        expect(policyService.authorize).toHaveBeenCalledWith("update", selected);
+        expect(sitePolygonService.filterEligibleForStatus).toHaveBeenCalledWith("approved", selected);
+        expect(queueBulkStatusUpdate).toHaveBeenCalledWith(sitePolygonBulkQueue, eligible, {
+          userId: 1,
+          status: "approved",
+          data: eligible.map(({ uuid }) => ({ type: "sitePolygons", id: uuid })),
+          comment: "All good",
+          skippedCount: 1
+        });
+        expect(result).toBe(delayedJobResponse);
+      });
+
+      it("should not queue anything when the user may not update the selection", async () => {
+        policyService.authorize.mockRejectedValue(new UnauthorizedException());
+        jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(await buildSelection(2));
+        const queueBulkStatusUpdate = jest.spyOn(SitePolygonBulkProcessor, "queueBulkStatusUpdate");
+
+        await expect(controller.updateBulkStatus("approved", { selection })).rejects.toThrow(UnauthorizedException);
+        expect(queueBulkStatusUpdate).not.toHaveBeenCalled();
+      });
+
+      it("should reject a selection with no eligible polygons", async () => {
+        policyService.authorize.mockResolvedValue(undefined);
+        jest.spyOn(scopeFilters, "findSitePolygonSelection").mockResolvedValue(await buildSelection(2));
+        sitePolygonService.filterEligibleForStatus.mockReturnValue([]);
+        const queueBulkStatusUpdate = jest.spyOn(SitePolygonBulkProcessor, "queueBulkStatusUpdate");
+
+        await expect(controller.updateBulkStatus("approved", { selection })).rejects.toThrow(BadRequestException);
+        expect(queueBulkStatusUpdate).not.toHaveBeenCalled();
+      });
     });
   });
 

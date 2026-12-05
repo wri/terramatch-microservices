@@ -16,6 +16,8 @@ import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Op } from "sequelize";
 import { FileService } from "../file/file.service";
 import { MediaUpdateBody } from "../dto/media-update.dto";
+import { plainToInstance } from "class-transformer";
+import { validate } from "class-validator";
 
 jest.mock("sharp", () => {
   const sharp = {
@@ -405,6 +407,41 @@ describe("MediaService", () => {
           })
         );
         expect(updated.description).toBe("new description");
+      });
+
+      it("persists a ratio profileImagePosition including its unit and returns it unchanged", async () => {
+        const media = await MediaFactory.project().create({ customProperties: {} });
+        const profileImagePosition = { x: 0.3, y: -0.15, unit: "ratio" as const };
+
+        const payload = plainToInstance(MediaUpdateBody, {
+          data: { type: "media", id: media.uuid, attributes: { profileImageScale: 2, profileImagePosition } }
+        });
+        expect(await validate(payload)).toEqual([]);
+
+        await service.updateMedia(media, payload);
+        await media.reload();
+
+        expect(media.customProperties?.["profile_image_position"]).toEqual(profileImagePosition);
+        expect(media.profileImagePosition).toEqual(profileImagePosition);
+        expect(service.embeddedMediaDto(media).profileImagePosition).toEqual(profileImagePosition);
+      });
+
+      it("leaves the stored crop untouched when the payload omits it", async () => {
+        const profileImagePosition = { x: 0.1, y: 0.2, unit: "ratio" };
+        const media = await MediaFactory.project().create({
+          customProperties: { profile_image_scale: 1.5, profile_image_position: profileImagePosition }
+        });
+
+        const payload = plainToInstance(MediaUpdateBody, {
+          data: { type: "media", id: media.uuid, attributes: { description: "new description" } }
+        });
+
+        await service.updateMedia(media, payload);
+        await media.reload();
+
+        expect(media.customProperties).toEqual(
+          expect.objectContaining({ profile_image_scale: 1.5, profile_image_position: profileImagePosition })
+        );
       });
 
       it("sets profile_image_scale to null when profileImageScale is null", async () => {

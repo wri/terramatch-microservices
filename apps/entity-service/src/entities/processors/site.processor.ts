@@ -1,4 +1,4 @@
-import { Aggregate, aggregateColumns, EntityProcessor, ExportAllOptions } from "./entity-processor";
+import { Aggregate, aggregateColumns, EntityProcessor, ExportAllOptions, FuzzySearchMatch } from "./entity-processor";
 import {
   Framework,
   Media,
@@ -25,11 +25,13 @@ import { FrameworkKey } from "@terramatch-microservices/database/constants/frame
 import { Includeable, Op, WhereOptions } from "sequelize";
 import { Dictionary, groupBy, sumBy } from "lodash";
 import { EntityQueryDto } from "../dto/entity-query.dto";
+import { ENTITY_NEEDS_ACTION_WHERE } from "../entity-needs-action";
 import { EntityUpdateAttributes } from "../dto/entity-update.dto";
 import { PlantingStatus } from "@terramatch-microservices/database/constants/status";
 import { EntityCreateAttributes } from "../dto/entity-create.dto";
 import { DateTime } from "luxon";
 import { PaginatedQueryBuilder } from "@terramatch-microservices/common/util/paginated-query.builder";
+import { FuzzySearchQueryBuilder } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { normalizedFileName } from "@terramatch-microservices/common/util/fileNames";
 import { Archiver } from "archiver";
 import { Response } from "express";
@@ -135,27 +137,14 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       }
     }
 
-    const permissions = this.entitiesService.permissions;
-    const frameworkPermissions =
-      permissions
-        ?.filter(name => name.startsWith("framework-"))
-        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
-    if (frameworkPermissions.length > 0) {
-      builder.where({ frameworkKey: { [Op.in]: frameworkPermissions } });
-    } else if (permissions?.includes("manage-own")) {
-      builder.where({
-        projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) }
-      });
-    } else if (permissions?.includes("projects-manage")) {
-      builder.where({
-        projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) }
-      });
-    }
+    const accessWhere = this.accessWhere();
+    if (accessWhere != null) builder.where(accessWhere);
 
     for (const term of SIMPLE_FILTERS) {
       const field = ASSOCIATION_FIELD_MAP[term as keyof typeof ASSOCIATION_FIELD_MAP] ?? term;
       if (query[term] != null) builder.where({ [field]: query[term] });
     }
+    if (query.needsAction === true) builder.where(ENTITY_NEEDS_ACTION_WHERE);
 
     if (query.country != null) {
       builder.where({ projectId: { [Op.in]: Project.forCountry(query.country) } });
@@ -200,6 +189,38 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     }
 
     return { models: await builder.execute(), paginationTotal: await builder.paginationTotal() };
+  }
+
+  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
+    const accessWhere = this.accessWhere();
+    if (accessWhere == null) return [];
+
+    const builder = new FuzzySearchQueryBuilder(Site, "name")
+      .matchAnywhere()
+      .attributes(["uuid", "name"])
+      .where(accessWhere);
+
+    const sites = await builder.execute(search);
+    return sites.map(site => ({ uuid: site.uuid, name: site.name }));
+  }
+
+  /**
+   * Limits a site query to the sites the current user has access to, based on their permissions.
+   * Returns undefined if the user's access is not limited by their permissions.
+   */
+  private accessWhere(): WhereOptions<Site> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) {
+      return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    } else if (permissions?.includes("manage-own")) {
+      return { projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) } };
+    } else if (permissions?.includes("projects-manage")) {
+      return { projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) } };
+    }
   }
 
   private async getHectaresRestoredSum(siteUuids: string[]): Promise<Record<string, number>> {

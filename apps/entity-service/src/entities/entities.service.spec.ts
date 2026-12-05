@@ -19,7 +19,9 @@ import {
   TaskFactory,
   UserFactory
 } from "@terramatch-microservices/database/factories";
-import { mockUserContext, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { mockUserContext, serialize, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { buildJsonApi, Resource } from "@terramatch-microservices/common/util";
+import { EntitySearchResultDto } from "./dto/entity-search.dto";
 import { pickApiProperties } from "@terramatch-microservices/common/dto/json-api-attributes";
 import { MediaDto } from "@terramatch-microservices/common/dto/media.dto";
 import { EntityQueryDto } from "./dto/entity-query.dto";
@@ -185,6 +187,22 @@ describe("EntitiesService", () => {
           updateRequestStatuses: ["information-required"]
         })
       ).toBe(0);
+    });
+
+    it("only counts the reports that need action", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      for (const status of ["due", "draft", "information-required", "pending-approval", "approved"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status });
+      }
+      for (const updateRequestStatus of ["draft", "pending-approval", "information-required"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status: "approved", updateRequestStatus });
+      }
+      setMockedPermissions("framework-ppc");
+
+      expect(await service.countReports({ projectUuid, needsAction: true })).toBe(4);
+      expect(await service.countReports({ projectUuid, needsAction: true, statuses: ["approved"] })).toBe(1);
+      expect(await service.countReports({ projectUuid, needsAction: false })).toBe(8);
     });
 
     it("never matches the update request status of a nothing to report report", async () => {
@@ -451,6 +469,42 @@ describe("EntitiesService", () => {
       expect(mediaService.getMediaStream).toHaveBeenCalledTimes(2);
       expect(append).toHaveBeenCalledTimes(2);
       expect(progressTick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("fuzzy search", () => {
+    const namesIn = (document: ReturnType<typeof buildJsonApi>) =>
+      (serialize(document).data as Resource[]).map(({ attributes }) => attributes.name);
+
+    it("rejects fuzzy search for an entity whose processor does not support it", async () => {
+      await expect(service.createEntityProcessor("financialReports").fuzzySearchMatches("quartzite")).rejects.toThrow(
+        BadRequestException
+      );
+    });
+
+    it("lists the matching reports of all three report types, shortest name first", async () => {
+      setMockedPermissions("framework-hbf");
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", name: "Quartzite A" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+      const site = await SiteFactory.create({ frameworkKey: "hbf", name: "Quartzite long name" });
+      await SiteReportFactory.create({ siteId: site.id, frameworkKey: "hbf" });
+      const project = await ProjectFactory.create({ frameworkKey: "hbf" });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Quartzite CC" });
+
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      await service.addFuzzySearchResults(document, "reports", "quartzite");
+      expect(namesIn(document)).toEqual(["Quartzite A", "Quartzite CC", "Quartzite long name"]);
+    });
+
+    it("returns at most 10 matches", async () => {
+      setMockedPermissions("framework-hbf");
+      for (let i = 0; i < 11; i++) {
+        await NurseryFactory.create({ frameworkKey: "hbf", name: `Quartzite ${i}` });
+      }
+
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      await service.addFuzzySearchResults(document, "nurseries", "quartzite");
+      expect(namesIn(document)).toHaveLength(10);
     });
   });
 });

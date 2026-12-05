@@ -24,6 +24,7 @@ import { FrameworkKey } from "@terramatch-microservices/database/constants";
 import { Archiver } from "archiver";
 import { Literal } from "sequelize/types/utils";
 import { ReportsMetaQueryDto } from "../dto/report-counts-query.dto";
+import { ProjectsMetaQueryDto } from "../dto/project-meta.dto";
 import { NurseriesMetaQueryDto, SitesMetaQueryDto } from "../dto/nurseries-meta.dto";
 
 export type Aggregate<M extends Model> = {
@@ -82,6 +83,8 @@ export type ExportAllOptions = {
   // If undefined, the filename will be generated
   fileNamePrefix?: string;
 };
+
+export type FuzzySearchMatch = { uuid: string; name: string | null };
 
 export abstract class EntityProcessor<
   ModelType extends EntityModel,
@@ -180,7 +183,19 @@ export abstract class EntityProcessor<
   async addSitesMetaIndex(document: DocumentBuilder, query: SitesMetaQueryDto): Promise<void> {
     throw new BadRequestException("Sites meta is not supported for this entity type");
   }
-  /* eslint-enable @typescript-eslint/no-unused-vars */
+
+  /* istanbul ignore next */
+  async addProjectsMetaIndex(document: DocumentBuilder, query: ProjectsMetaQueryDto): Promise<void> {
+    throw new BadRequestException("Projects meta is not supported for this entity type");
+  }
+
+  /**
+   * The entities matching a fuzzy search, limited to the ones the current user may read. Processors that support
+   * fuzzy search override this; the rest reject the search.
+   */
+  async fuzzySearchMatches(_search: string): Promise<FuzzySearchMatch[]> {
+    throw new BadRequestException("Search is not supported for this entity type");
+  }
 
   async delete(model: ModelType) {
     await Action.for(model).destroy();

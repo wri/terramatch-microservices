@@ -32,6 +32,7 @@ import { laravelType } from "@terramatch-microservices/database/types/util";
 import { Readable } from "stream";
 import path from "path";
 import { EmbeddedMediaDto } from "../dto/media.dto";
+import { ProfileImagePositionDto } from "../dto/profile-image-position.dto";
 import { FileService } from "../file/file.service";
 
 export type MediaAttributes = {
@@ -40,7 +41,7 @@ export type MediaAttributes = {
   lat?: number | null;
   lng?: number | null;
   profileImageScale?: number | null;
-  profileImagePosition?: object | null;
+  profileImagePosition?: ProfileImagePositionDto | null;
 };
 
 const SUPPORTS_THUMBNAIL = ["image/png", "image/jpeg", "image/heif", "image/heic"];
@@ -144,12 +145,14 @@ export class MediaService {
       ...(attrs.customProperties ?? {})
     };
 
-    if ("profileImageScale" in attrs) {
-      customProps.profile_image_scale = attrs.profileImageScale ?? null;
+    // The validated DTO declares every attribute, so absent ones are present as undefined; only
+    // an explicit value (including null) should change what's stored.
+    if (attrs.profileImageScale !== undefined) {
+      customProps.profile_image_scale = attrs.profileImageScale;
     }
 
-    if ("profileImagePosition" in attrs) {
-      customProps.profile_image_position = attrs.profileImagePosition ?? null;
+    if (attrs.profileImagePosition !== undefined) {
+      customProps.profile_image_position = attrs.profileImagePosition;
     }
 
     attrs.customProperties = customProps;

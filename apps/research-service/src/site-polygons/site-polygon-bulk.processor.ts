@@ -7,14 +7,19 @@ import {
   DelayedJobWorker
 } from "@terramatch-microservices/common/workers/delayed-job-worker.processor";
 import { TMLogger } from "@terramatch-microservices/common/util/tm-logger";
-import { buildDelayedJobResponse, buildDeletedResponse, getDtoType } from "@terramatch-microservices/common/util";
+import {
+  buildDelayedJobResponse,
+  buildDeletedResponse,
+  buildJsonApi,
+  getDtoType
+} from "@terramatch-microservices/common/util";
 import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
 import { DelayedJob, Site, SitePolygon } from "@terramatch-microservices/database/entities";
 import { PolygonStatus } from "@terramatch-microservices/database/constants";
 import { isNotNull } from "@terramatch-microservices/database/types/array";
 import { getPrimaryUuids, SitePolygonsService } from "./site-polygons.service";
 import { SitePolygonBulkUpdateService } from "./site-polygon-bulk-update.service";
-import { SitePolygonFullDto } from "./dto/site-polygon.dto";
+import { SitePolygonFullDto, SitePolygonLightDto } from "./dto/site-polygon.dto";
 import { SitePolygonStatusUpdate } from "./dto/site-polygon-status-update.dto";
 import { SitePolygonBulkAttributeChangesDto } from "./dto/site-polygon-bulk-attribute-update.dto";
 
@@ -37,6 +42,7 @@ export type BulkStatusUpdateJobData = {
   status: PolygonStatus;
   data: SitePolygonStatusUpdate[];
   comment?: string;
+  skippedCount?: number;
 };
 
 export type BulkAttributeUpdateJobData = {
@@ -159,11 +165,25 @@ export class SitePolygonBulkProcessor extends DelayedJobWorker<SitePolygonBulkJo
     };
   }
 
-  private async updateStatus({ userId, status, data, comment }: BulkStatusUpdateJobData): Promise<DelayedJobResult> {
+  private async updateStatus({
+    userId,
+    status,
+    data,
+    comment,
+    skippedCount
+  }: BulkStatusUpdateJobData): Promise<DelayedJobResult> {
     const sitePolygons = await this.sitePolygonBulkUpdateService.updateStatus(status, data, comment, userId);
+    if (skippedCount == null) {
+      return {
+        processedContent: sitePolygons.length,
+        payload: await this.sitePolygonsService.buildLightDocument(sitePolygons)
+      };
+    }
+
     return {
       processedContent: sitePolygons.length,
-      payload: await this.sitePolygonsService.buildLightDocument(sitePolygons)
+      progressMessage: `${sitePolygons.length} updated, ${skippedCount} skipped as not eligible`,
+      payload: buildJsonApi(SitePolygonLightDto, { forceDataArray: true })
     };
   }
 

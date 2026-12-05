@@ -11,6 +11,7 @@ import {
   Min,
   ValidateNested
 } from "class-validator";
+import { TransformBooleanString } from "@terramatch-microservices/common/decorators/transform-boolean-string.decorator";
 import { NumberPage } from "@terramatch-microservices/common/dto/page.dto";
 import {
   REPORT_STATUSES,
@@ -85,6 +86,15 @@ export class ReportCountsQueryDto {
   @IsArray()
   @IsIn(UPDATE_REQUEST_STATUSES, { each: true })
   updateRequestStatuses?: UpdateRequestStatus[];
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Only reports that need action from the project developer: due, draft or information required, or approved with an information required change request."
+  })
+  @IsOptional()
+  @TransformBooleanString({ optional: true })
+  needsAction?: boolean;
 
   @ApiProperty({ required: false })
   @IsOptional()

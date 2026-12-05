@@ -35,6 +35,7 @@ import {
 import { mockUserContext, serialize } from "@terramatch-microservices/common/util/testing";
 import { Resource } from "@terramatch-microservices/common/util";
 import { MediaService } from "@terramatch-microservices/common/media/media.service";
+import { OrganisationFullDto } from "@terramatch-microservices/common/dto";
 import { FinancialIndicatorDto } from "@terramatch-microservices/common/dto/financial-indicator.dto";
 import { EmbeddedMediaDto, MediaDto } from "@terramatch-microservices/common/dto/media.dto";
 import { FinancialReportLightDto } from "@terramatch-microservices/common/dto/financial-report.dto";
@@ -86,6 +87,7 @@ describe("OrganisationsController", () => {
     controller = module.get(OrganisationsController);
 
     emailQueue.add.mockResolvedValue({} as Job);
+    organisationsService.getFullDto.mockImplementation(async org => new OrganisationFullDto(org));
   });
 
   afterEach(() => {
@@ -245,6 +247,17 @@ describe("OrganisationsController", () => {
       expect(policyService.authorize).toHaveBeenCalledWith("read", org);
       expect(result.data).toBeDefined();
       expect((result.data as Resource).id).toBe(org.uuid);
+    });
+
+    it("should include the organisation's project count", async () => {
+      const org = await OrganisationFactory.create();
+      organisationsService.findOne.mockResolvedValue(org);
+      organisationsService.getFullDto.mockResolvedValue(new OrganisationFullDto(org, { totalProjects: 3 }));
+
+      const result = serialize(await controller.show(org.uuid, {}));
+
+      expect(organisationsService.getFullDto).toHaveBeenCalledWith(org);
+      expect((result.data as Resource).attributes.totalProjects).toBe(3);
     });
 
     it("should throw NotFoundException if organisation does not exist", async () => {

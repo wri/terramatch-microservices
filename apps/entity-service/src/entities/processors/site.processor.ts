@@ -141,12 +141,12 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     if (accessWhere != null) builder.where(accessWhere);
 
     for (const term of SIMPLE_FILTERS) {
-      // With needsAction, the statuses are matched against the effective status below instead.
-      if (term === "status" && query.needsAction === true) continue;
+      // With needsAction, the statuses and update request statuses select the needs action groups below instead.
+      if ((term === "status" || term === "updateRequestStatus") && query.needsAction === true) continue;
       const field = ASSOCIATION_FIELD_MAP[term as keyof typeof ASSOCIATION_FIELD_MAP] ?? term;
       if (query[term] != null) builder.where({ [field]: query[term] });
     }
-    if (query.needsAction === true) builder.where(entityNeedsActionWhere(query.status));
+    if (query.needsAction === true) builder.where(entityNeedsActionWhere(query.status, query.updateRequestStatus));
 
     if (query.country != null) {
       builder.where({ projectId: { [Op.in]: Project.forCountry(query.country) } });

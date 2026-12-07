@@ -1,7 +1,12 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
-import { REPORT_NEEDS_ACTION_STATUSES, ReportNeedsActionStatus } from "../report-filters";
+import {
+  NEEDS_ACTION_UPDATE_REQUEST_STATUSES,
+  NeedsActionUpdateRequestStatus,
+  REPORT_NEEDS_ACTION_FILTER_STATUSES,
+  ReportNeedsActionFilterStatus
+} from "../report-filters";
 
 export class ReportingPeriodDto {
   @ApiProperty({ example: 2025 })
@@ -32,10 +37,21 @@ export class ReportCountsDto {
   @ApiProperty({
     nullable: true,
     isArray: true,
-    enum: REPORT_NEEDS_ACTION_STATUSES,
+    enum: REPORT_NEEDS_ACTION_FILTER_STATUSES,
     description:
-      "Only with needsAction: the statuses that at least one report needing action has (by effective status), " +
-      "regardless of the requested statuses. Null without needsAction."
+      "Only with needsAction: the statuses to select to show every needs action group that has at least one report, " +
+      "regardless of the requested statuses. Approved stands for approved reports with an information required " +
+      "change request. Null without needsAction."
   })
-  needsActionStatuses: ReportNeedsActionStatus[] | null;
+  needsActionStatuses: ReportNeedsActionFilterStatus[] | null;
+
+  @ApiProperty({
+    nullable: true,
+    isArray: true,
+    enum: NEEDS_ACTION_UPDATE_REQUEST_STATUSES,
+    description:
+      "Only with needsAction: the update request statuses to select along with needsActionStatuses. Information " +
+      "required if an approved report has an information required change request. Null without needsAction."
+  })
+  needsActionUpdateRequestStatuses: NeedsActionUpdateRequestStatus[] | null;
 }

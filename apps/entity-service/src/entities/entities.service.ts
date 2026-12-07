@@ -83,10 +83,14 @@ import { REPORT_COUNT_TYPES, ReportCountsQueryDto, ReportCountType } from "./dto
 import { ReportingPeriodDto } from "./dto/report-counts.dto";
 import {
   filteredReportsSubquery,
+  NEEDS_ACTION_UPDATE_REQUEST_STATUSES,
+  NeedsActionUpdateRequestStatus,
   REPORT_FILTER_MODELS,
   REPORT_NEEDS_ACTION_STATUSES,
-  ReportFilter
+  ReportFilter,
+  ReportNeedsActionFilterStatus
 } from "./report-filters";
+import { APPROVED } from "@terramatch-microservices/database/constants/status";
 
 // The keys of this array must match the type in the resulting DTO.
 export const ENTITY_PROCESSORS = {
@@ -242,16 +246,32 @@ export class EntitiesService {
   }
 
   /**
-   * With needsAction, returns the needs action statuses that at least one report matching the rest of the query has
-   * (by effective status). The requested statuses are replaced by each of these in turn. Returns null without needsAction.
+   * With needsAction, returns the statuses and update request statuses to select to show every needs action group
+   * that has at least one report matching the rest of the query. Returns null without needsAction.
    */
-  async needsActionReportStatuses(query: ReportCountsQueryDto) {
+  async needsActionReportFilters(query: ReportCountsQueryDto): Promise<{
+    statuses: ReportNeedsActionFilterStatus[];
+    updateRequestStatuses: NeedsActionUpdateRequestStatus[];
+  } | null> {
     if (query.needsAction !== true) return null;
 
-    const counts = await Promise.all(
-      REPORT_NEEDS_ACTION_STATUSES.map(status => this.countReports({ ...query, statuses: [status] }))
+    const [statusCounts, updateCount] = await Promise.all([
+      Promise.all(
+        REPORT_NEEDS_ACTION_STATUSES.map(status =>
+          this.countReports({ ...query, statuses: [status], updateRequestStatuses: undefined })
+        )
+      ),
+      this.countReports({
+        ...query,
+        statuses: [APPROVED],
+        updateRequestStatuses: [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES]
+      })
+    ]);
+    const statuses: ReportNeedsActionFilterStatus[] = REPORT_NEEDS_ACTION_STATUSES.filter(
+      (_, index) => statusCounts[index] > 0
     );
-    return REPORT_NEEDS_ACTION_STATUSES.filter((_, index) => counts[index] > 0);
+    if (updateCount === 0) return { statuses, updateRequestStatuses: [] };
+    return { statuses: [...statuses, APPROVED], updateRequestStatuses: [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES] };
   }
 
   /**

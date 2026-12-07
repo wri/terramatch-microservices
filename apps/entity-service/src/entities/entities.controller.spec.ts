@@ -181,8 +181,25 @@ describe("EntitiesController", () => {
     it("should add the search results to the document", async () => {
       entitiesService().addFuzzySearchResults.mockResolvedValue();
       const result = serialize(await controller.entityFuzzySearch({ entity: "sites" }, { search: "fore" }));
-      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(expect.anything(), "sites", "fore");
+      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(
+        expect.anything(),
+        "sites",
+        "fore",
+        undefined
+      );
       expect(result.meta.resourceType).toBe("entitySearchResults");
+    });
+
+    it("should pass the project to limit the search results", async () => {
+      entitiesService().addFuzzySearchResults.mockResolvedValue();
+      const projectUuid = "7d1a2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+      await controller.entityFuzzySearch({ entity: "sites" }, { search: "fore", projectUuid });
+      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(
+        expect.anything(),
+        "sites",
+        "fore",
+        projectUuid
+      );
     });
   });
 

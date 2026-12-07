@@ -88,6 +88,10 @@ export class SitePolygonColumnQueryBuilder extends PaginatedQueryBuilder<SitePol
     return this.where({ polygonUuid: { [Op.in]: polygonUuids } });
   }
 
+  excludeUuids(uuids?: string[]) {
+    return uuids == null || uuids.length === 0 ? this : this.where({ uuid: { [Op.notIn]: uuids } });
+  }
+
   async addSearch(searchTerm: string, fields?: SitePolygonSearchField[]) {
     const selectedFields =
       fields != null && fields.length > 0 ? fields : ([...SITE_POLYGON_SEARCH_FIELDS] as SitePolygonSearchField[]);

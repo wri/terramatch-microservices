@@ -1154,6 +1154,16 @@ describe("ProjectProcessor", () => {
       expect(await countQueries()).toBe(single);
     });
 
+    it("matches the search against the project and organisation names", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Green Belt Org" });
+      const byOrganisation = await createProject({ name: "Hillside", organisationId: organisation.id });
+      const byName = await createProject({ name: "Green Valley" });
+      await createProject({ name: "Riverside" });
+
+      expect((await getIndex({ search: "Green" })).ids).toEqual([byOrganisation.uuid, byName.uuid]);
+      expect((await getIndex({ search: "Belt Org" })).ids).toEqual([byOrganisation.uuid]);
+    });
+
     it("filters, paginates and only lists the user's projects", async () => {
       const kenya = await createProject({
         name: "Alpha Forest",
@@ -2047,6 +2057,16 @@ describe("ProjectProcessor", () => {
 
       const matches = await processor.fuzzySearchMatches("zephyr");
       expect(matches.map(({ name }) => name)).toEqual(["Zephyr Managed"]);
+    });
+
+    it("also returns the organisations of the user's projects whose name contains the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      await OrganisationFactory.create({ name: "Zephyr Stranger Org" });
+      await ProjectFactory.create({ frameworkKey: "hbf", name: "Forest", organisationId: organisation.id });
+      setMockedPermissions("framework-hbf");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches).toEqual([{ uuid: organisation.uuid, name: "Zephyr Org" }]);
     });
 
     it("returns nothing when no permission scopes the search", async () => {

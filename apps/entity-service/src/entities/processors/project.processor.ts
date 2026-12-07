@@ -76,6 +76,7 @@ import { SiteProcessor } from "./site.processor";
 import { TrackingType } from "@terramatch-microservices/database/types/tracking";
 import { ModelCtor } from "sequelize-typescript";
 import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
+import { isNotNull } from "@terramatch-microservices/database/types/array";
 import {
   filteredProjectsSubquery,
   filteredReportsSubquery,
@@ -270,7 +271,23 @@ export class ProjectProcessor extends EntityProcessor<
       .attributes(["uuid", "name"])
       .where(accessWhere);
     const projects = await builder.execute(search);
-    return projects.map(project => ({ uuid: project.uuid, name: project.name }));
+
+    // The My Projects search also matches the organisation names, so their names are suggested too.
+    const organisationIds = (
+      await Project.findAll({ attributes: ["organisationId"], where: accessWhere, group: ["organisationId"] })
+    )
+      .map(({ organisationId }) => organisationId)
+      .filter(isNotNull);
+    const organisations =
+      organisationIds.length === 0
+        ? []
+        : await new FuzzySearchQueryBuilder(Organisation, "name")
+            .matchAnywhere()
+            .attributes(["uuid", "name"])
+            .where({ id: { [Op.in]: organisationIds } })
+            .execute(search);
+
+    return [...projects, ...organisations].map(({ uuid, name }) => ({ uuid, name }));
   }
 
   /** Limits a fuzzy search to the projects the current user may read, based on their permissions. */
@@ -713,7 +730,10 @@ export class ProjectProcessor extends EntityProcessor<
     const clauses: WhereOptions[] = this.metaPermissionScope().map(scope =>
       mapKeys(scope as Dictionary<unknown>, (_, key) => (key === "projectId" ? "id" : key))
     );
-    if (query.search != null && query.search !== "") clauses.push({ name: { [Op.like]: `%${query.search}%` } });
+    if (query.search != null && query.search !== "") {
+      const pattern = `%${query.search}%`;
+      clauses.push({ [Op.or]: [{ name: { [Op.like]: pattern } }, { "$organisation.name$": { [Op.like]: pattern } }] });
+    }
     if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
     if (query.frameworkKey != null && query.frameworkKey.length > 0) {
       clauses.push({ frameworkKey: { [Op.in]: query.frameworkKey } });

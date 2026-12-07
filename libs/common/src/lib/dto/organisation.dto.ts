@@ -4,17 +4,20 @@ import { ApiProperty } from "@nestjs/swagger";
 import { populateDto } from "./json-api-attributes";
 import { Organisation } from "@terramatch-microservices/database/entities";
 import { HybridSupportDto, HybridSupportProps } from "./hybrid-support.dto";
+import { EmbeddedMediaDto } from "./media.dto";
 
 const STATUSES = ["draft", "pending-approval", "approved", "rejected"];
 type Status = (typeof STATUSES)[number];
 
 @JsonApiDto({ type: "organisations" })
 export class OrganisationLightDto extends HybridSupportDto {
+  // The no-arg form is only for subclasses, which populate the DTO themselves.
+  constructor();
+  constructor(org: Organisation, props: HybridSupportProps<OrganisationLightDto, Organisation>);
   constructor(org?: Organisation, props?: HybridSupportProps<OrganisationLightDto, Organisation>) {
     super();
-    if (org != null) {
-      const mergedProps = props != null ? { lightResource: true, ...props } : { lightResource: true };
-      populateDto<OrganisationLightDto, Organisation>(this, org, mergedProps);
+    if (org != null && props != null) {
+      populateDto<OrganisationLightDto, Organisation>(this, org, { lightResource: true, ...props });
     }
   }
 
@@ -30,13 +33,23 @@ export class OrganisationLightDto extends HybridSupportDto {
   @ApiProperty({ nullable: true, type: String })
   type: string | null;
 
+  @ApiProperty({ nullable: true, type: String })
+  hqCountry: string | null;
+
+  @ApiProperty({ type: () => EmbeddedMediaDto, nullable: true })
+  logo: EmbeddedMediaDto | null;
+
   @ApiProperty()
   createdAt: Date;
 }
 
 @JsonApiDto({ type: "organisations" })
 export class OrganisationFullDto extends OrganisationLightDto {
-  constructor(org: Organisation, props?: HybridSupportProps<OrganisationFullDto, Organisation>) {
+  constructor(
+    org: Organisation,
+    props: Omit<HybridSupportProps<OrganisationFullDto, Organisation>, "totalProjects"> &
+      Partial<Pick<OrganisationFullDto, "totalProjects">>
+  ) {
     super();
     populateDto<OrganisationFullDto, Organisation>(this, org, { lightResource: false, totalProjects: null, ...props });
   }
@@ -72,9 +85,6 @@ export class OrganisationFullDto extends OrganisationLightDto {
 
   @ApiProperty({ nullable: true, type: String })
   hqZipcode: string | null;
-
-  @ApiProperty({ nullable: true, type: String })
-  hqCountry: string | null;
 
   @ApiProperty({ nullable: true, type: String })
   leadershipTeamTxt: string | null;

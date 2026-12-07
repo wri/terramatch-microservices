@@ -172,6 +172,12 @@ describe("SiteProcessor", () => {
       await SiteFactory.create({ projectId, status: "approved", updateRequestStatus: "pending-approval" });
 
       await expectSites([draft, informationRequired, updateInformationRequired], { needsAction: true });
+      // The statuses are matched against the effective status.
+      await expectSites([informationRequired, updateInformationRequired], {
+        needsAction: true,
+        status: ["information-required"]
+      });
+      await expectSites([], { needsAction: true, status: ["approved", "pending-approval"] });
     });
 
     it("filters by the latest approved non-null plantingStatus", async () => {

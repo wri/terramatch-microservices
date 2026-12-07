@@ -1,3 +1,4 @@
+import { ReportStatus } from "@terramatch-microservices/database/constants/status";
 import { faker } from "@faker-js/faker";
 import { EntitiesService, ProcessableAssociation, ProcessableEntity } from "./entities.service";
 import { MediaService } from "@terramatch-microservices/common/media/media.service";
@@ -201,8 +202,47 @@ describe("EntitiesService", () => {
       setMockedPermissions("framework-ppc");
 
       expect(await service.countReports({ projectUuid, needsAction: true })).toBe(4);
-      expect(await service.countReports({ projectUuid, needsAction: true, statuses: ["approved"] })).toBe(1);
       expect(await service.countReports({ projectUuid, needsAction: false })).toBe(8);
+    });
+
+    it("matches the statuses against the effective status of the reports that need action", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      for (const status of ["due", "draft", "information-required", "pending-approval"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status });
+      }
+      await ProjectReportFactory.create({
+        projectId,
+        frameworkKey,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      setMockedPermissions("framework-ppc");
+
+      const count = (statuses: ReportStatus[]) => service.countReports({ projectUuid, needsAction: true, statuses });
+      expect(await count(["information-required"])).toBe(2);
+      expect(await count(["due", "draft"])).toBe(2);
+      expect(await count(["approved", "pending-approval"])).toBe(0);
+    });
+
+    it("lists the needs action statuses that are present", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      await ProjectReportFactory.create({ projectId, frameworkKey, status: "due" });
+      await ProjectReportFactory.create({ projectId, frameworkKey, status: "pending-approval" });
+      await ProjectReportFactory.create({
+        projectId,
+        frameworkKey,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      setMockedPermissions("framework-ppc");
+
+      expect(await service.needsActionReportStatuses({ projectUuid, needsAction: true, statuses: ["due"] })).toEqual([
+        "due",
+        "information-required"
+      ]);
+      expect(await service.needsActionReportStatuses({ projectUuid })).toBeNull();
     });
 
     it("never matches the update request status of a nothing to report report", async () => {

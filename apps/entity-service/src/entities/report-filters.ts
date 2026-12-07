@@ -34,7 +34,8 @@ export type ReportFilter = {
   statuses?: readonly ReportStatus[];
   // Matched against the report's update request status. Reports without one, or marked as nothing to report, never match.
   updateRequestStatuses?: readonly UpdateRequestStatus[];
-  // If true, reports are limited to those that are due, draft or need information, on the report or on its update request
+  // If true, reports are limited to those that are due, draft or need information, on the report or on its update request.
+  // The statuses above are then matched against that effective status.
   requiresAttention?: boolean;
   dueDateFrom?: Date;
   dueDateTo?: Date;
@@ -99,6 +100,27 @@ const listedTasksSubquery = () =>
     .in("projectId", Subquery.select(Project, "id").literal)
     .in("organisationId", Subquery.select(Organisation, "id").literal).literal;
 
+export const REPORT_NEEDS_ACTION_STATUSES = [DUE, DRAFT, INFORMATION_REQUIRED] as const;
+export type ReportNeedsActionStatus = (typeof REPORT_NEEDS_ACTION_STATUSES)[number];
+
+type ReportClauses = Subquery<ReportModel>["clauses"];
+
+/**
+ * Matches the reports whose effective status needs action and is one of the given statuses (all of them if none are
+ * given). The effective status is the change request's only while the report itself is approved.
+ */
+const needsAttentionLiteral = (clauses: ReportClauses, statuses?: readonly ReportStatus[]) => {
+  const selected = REPORT_NEEDS_ACTION_STATUSES.filter(status => statuses == null || statuses.includes(status));
+  const matches: string[] = [];
+  if (selected.length > 0) matches.push(clauses.in("status", [...selected]));
+  if (selected.includes(INFORMATION_REQUIRED)) {
+    matches.push(
+      `(${clauses.in("status", [APPROVED])} AND ${clauses.in("updateRequestStatus", [INFORMATION_REQUIRED])})`
+    );
+  }
+  return matches.length === 0 ? "0 = 1" : `(${matches.join(" OR ")})`;
+};
+
 /**
  * Builds a subquery selecting the given attribute from all reports of the given type that match
  * the filter.
@@ -112,21 +134,17 @@ export const filteredReportsSubquery = (type: ReportCountType, select: "id" | "p
 
   if (filter.frameworkKeys.length > 0) builder.in("frameworkKey", filter.frameworkKeys);
   if (TASK_REPORT_TYPES.includes(type)) builder.in("taskId" as keyof Attributes<ReportModel>, listedTasksSubquery());
-  if (filter.statuses != null && filter.statuses.length > 0) builder.in("status", [...filter.statuses]);
+  if (filter.requiresAttention === true) {
+    builder.andLiteral(needsAttentionLiteral(clauses, filter.statuses));
+  } else if (filter.statuses != null && filter.statuses.length > 0) {
+    builder.in("status", [...filter.statuses]);
+  }
   if (filter.updateRequestStatuses != null && filter.updateRequestStatuses.length > 0) {
     builder.in("updateRequestStatus", [...filter.updateRequestStatuses]);
     // A "Nothing to report" report never shows an update status.
     if ("nothingToReport" in model.getAttributes()) {
       builder.andLiteral(`COALESCE(${clauses.field("nothingToReport" as keyof Attributes<ReportModel>)}, 0) = 0`);
     }
-  }
-  if (filter.requiresAttention === true) {
-    const needsAttention = clauses.in("status", [DUE, DRAFT, INFORMATION_REQUIRED]);
-    // The effective status is the change request's only while the report itself is approved.
-    const updateNeedsAttention = `(${clauses.in("status", [APPROVED])} AND ${clauses.in("updateRequestStatus", [
-      INFORMATION_REQUIRED
-    ])})`;
-    builder.andLiteral(`(${needsAttention} OR ${updateNeedsAttention})`);
   }
   if (filter.dueDateFrom != null) builder.gte("dueAt", filter.dueDateFrom);
   if (filter.dueDateTo != null) {

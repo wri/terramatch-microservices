@@ -82,7 +82,7 @@ import {
   REPORT_FILTER_MODELS,
   ReportFilter
 } from "../report-filters";
-import { ENTITY_NEEDS_ACTION_WHERE, entityNeedsAction } from "../entity-needs-action";
+import { entityNeedsAction, entityNeedsActionWhere } from "../entity-needs-action";
 
 const PROJECT_QA_STATUS_FIELDS = Object.keys(PROJECT_QA_STATUS_FIELD_AUDIT_TYPE) as ProjectQaStatusField[];
 
@@ -472,11 +472,15 @@ export class ProjectProcessor extends EntityProcessor<
 
   private nurseriesMetaWhere(query: NurseriesMetaQueryDto): WhereOptions {
     const clauses: WhereOptions[] = [...this.metaPermissionScope()];
-    if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
+    if (query.needsAction === true) {
+      // The statuses are matched against the effective status instead.
+      clauses.push(entityNeedsActionWhere(query.status));
+    } else if (query.status != null && query.status.length > 0) {
+      clauses.push({ status: { [Op.in]: query.status } });
+    }
     if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
       clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
     }
-    if (query.needsAction === true) clauses.push(ENTITY_NEEDS_ACTION_WHERE);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({
@@ -623,11 +627,15 @@ export class ProjectProcessor extends EntityProcessor<
 
   private sitesMetaWhere(query: SitesMetaQueryDto): WhereOptions {
     const clauses: WhereOptions[] = [...this.metaPermissionScope()];
-    if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
+    if (query.needsAction === true) {
+      // The statuses are matched against the effective status instead.
+      clauses.push(entityNeedsActionWhere(query.status));
+    } else if (query.status != null && query.status.length > 0) {
+      clauses.push({ status: { [Op.in]: query.status } });
+    }
     if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
       clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
     }
-    if (query.needsAction === true) clauses.push(ENTITY_NEEDS_ACTION_WHERE);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({

@@ -20,9 +20,13 @@ import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { SendLoginDetailsEmail } from "@terramatch-microservices/common/email/send-login-details.email";
 import { mockUserContext } from "@terramatch-microservices/common/util/testing";
+import { MediaService } from "@terramatch-microservices/common/media/media.service";
+import { EmbeddedMediaDto } from "@terramatch-microservices/common/dto/media.dto";
+import { createMock, DeepMocked } from "@golevelup/ts-jest";
 
 describe("UsersService", () => {
   let service: UsersService;
+  let mediaService: DeepMocked<MediaService>;
 
   const createBuilderMock = () => ({
     where: jest.fn(),
@@ -35,6 +39,12 @@ describe("UsersService", () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
+        {
+          provide: MediaService,
+          useValue: (mediaService = createMock<MediaService>({
+            getLatestEmbeddedMedia: jest.fn().mockResolvedValue(new Map())
+          }))
+        },
         {
           provide: getQueueToken("email"),
           useValue: {
@@ -324,6 +334,36 @@ describe("UsersService", () => {
       const dto = (document.addData as jest.Mock).mock.calls[0][1] as { monitoringPartnerProjects: { uuid: string }[] };
       expect(dto.monitoringPartnerProjects).toHaveLength(1);
       expect(dto.monitoringPartnerProjects[0].uuid).toBe("proj-uuid");
+    });
+
+    it("includes each user's profile image, loaded in one batch", async () => {
+      const document = { addData: jest.fn() } as unknown as DocumentBuilder;
+      const users = [
+        { id: 1, uuid: "user-1", frameworks: [] } as unknown as User,
+        { id: 2, uuid: "user-2", frameworks: [] } as unknown as User
+      ];
+      const profileImage = { uuid: "image-uuid" } as EmbeddedMediaDto;
+      jest.spyOn(service, "getMonitoringPartnerProjectsByUserIds").mockResolvedValue({ 1: [], 2: [] });
+      const getProfileImages = jest.spyOn(service, "getProfileImages").mockResolvedValue(new Map([[1, profileImage]]));
+
+      await service.addUsersToDocument(document, users);
+
+      expect(getProfileImages).toHaveBeenCalledTimes(1);
+      expect(getProfileImages).toHaveBeenCalledWith(users);
+      const dtos = (document.addData as jest.Mock).mock.calls.map(([, dto]) => dto);
+      expect(dtos[0].profileImage).toBe(profileImage);
+      expect(dtos[1].profileImage).toBeNull();
+    });
+  });
+
+  describe("getProfileImages", () => {
+    it("loads the latest media in the profile image collection", async () => {
+      const users = [{ id: 1 } as User];
+      const images = new Map([[1, { uuid: "image-uuid" } as EmbeddedMediaDto]]);
+      mediaService.getLatestEmbeddedMedia.mockResolvedValue(images);
+
+      expect(await service.getProfileImages(users)).toBe(images);
+      expect(mediaService.getLatestEmbeddedMedia).toHaveBeenCalledWith(users, "profile_image");
     });
   });
 

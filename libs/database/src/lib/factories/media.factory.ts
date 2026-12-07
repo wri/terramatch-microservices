@@ -11,7 +11,8 @@ import {
   ProjectPitch,
   ProjectReport,
   Site,
-  SiteReport
+  SiteReport,
+  User
 } from "../entities";
 import { FactoryGirl } from "factory-girl-ts";
 import { ProjectFactory } from "./project.factory";
@@ -114,5 +115,11 @@ export const MediaFactory = {
       ...(await defaultAttributesFactory()),
       modelType: DisturbanceReport.LARAVEL_TYPE,
       modelId: (report?.id as number) ?? DisturbanceReportFactory.associate("id")
+    })),
+  user: (user?: User) =>
+    FactoryGirl.define(Media, async () => ({
+      ...(await defaultAttributesFactory()),
+      modelType: User.LARAVEL_TYPE,
+      modelId: (user?.id as number) ?? UserFactory.associate("id")
     }))
 };

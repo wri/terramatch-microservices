@@ -8,7 +8,8 @@ import {
 } from "@terramatch-microservices/database/constants/media-owners";
 import { getBaseEntityByLaravelTypeAndId, MediaOwnerProcessor } from "./media-owner-processor";
 import { DataTypes } from "sequelize";
-import { Project, Site } from "@terramatch-microservices/database/entities";
+import { Project, Site, User } from "@terramatch-microservices/database/entities";
+import { UserFactory } from "@terramatch-microservices/database/factories";
 
 describe("MediaOwnerProcessor", () => {
   const FAKE_UUID = "fake-uuid";
@@ -37,7 +38,7 @@ describe("MediaOwnerProcessor", () => {
         projectId: { type: DataTypes.INTEGER },
         extra: { type: DataTypes.STRING }
       });
-      const baseEntity = { id: 1, frameworkKey: "fk", projectId: 2 } as unknown as MediaOwnerModel;
+      const baseEntity = { id: 1, uuid: FAKE_UUID, frameworkKey: "fk", projectId: 2 } as unknown as MediaOwnerModel;
       FakeModel.findOne.mockResolvedValue(baseEntity);
 
       const processor = new MediaOwnerProcessor(MODEL_KEY as MediaOwnerType, FAKE_UUID, FakeModel);
@@ -71,7 +72,7 @@ describe("MediaOwnerProcessor", () => {
         frameworkKey: { type: DataTypes.STRING },
         projectId: { type: DataTypes.INTEGER }
       });
-      const baseEntity = { id: 1 } as unknown as MediaOwnerModel;
+      const baseEntity = { id: 1, uuid: FAKE_UUID } as unknown as MediaOwnerModel;
       FakeModel.findOne.mockResolvedValue(baseEntity);
 
       const processor = new MediaOwnerProcessor(MODEL_KEY as MediaOwnerType, FAKE_UUID, FakeModel);
@@ -118,12 +119,34 @@ describe("getBaseEntityByLaravelTypeAndId", () => {
       frameworkKey: { type: DataTypes.STRING },
       projectId: { type: DataTypes.INTEGER }
     });
-    FakeModel.findOne.mockResolvedValue({ id: 1, frameworkKey: "fk" } as unknown as Project);
+    FakeModel.findOne.mockResolvedValue({ id: 1, uuid: "project-uuid", frameworkKey: "fk" } as unknown as Project);
     const model = await getBaseEntityByLaravelTypeAndId(LARAVEL_TYPE, 1);
     expect(FakeModel.findOne).toHaveBeenCalledWith({
       where: { id: 1 },
       attributes: ["id", "frameworkKey", "projectId"]
     });
-    expect(model).toEqual({ id: 1, frameworkKey: "fk" });
+    expect(model).toEqual({ id: 1, uuid: "project-uuid", frameworkKey: "fk" });
+  });
+});
+
+describe("user media owners", () => {
+  it("finds a user by uuid with the attributes its policy needs", async () => {
+    const user = await UserFactory.create();
+    const processor = new MediaOwnerProcessor("users", user.uuid as string, User);
+
+    expect(await processor.getBaseEntity()).toMatchObject({ id: user.id, uuid: user.uuid, organisationId: null });
+  });
+
+  it("finds a user by laravel type and id", async () => {
+    const user = await UserFactory.create();
+
+    expect(await getBaseEntityByLaravelTypeAndId(User.LARAVEL_TYPE, user.id)).toMatchObject({ uuid: user.uuid });
+  });
+
+  it("treats a user without a uuid as not found", async () => {
+    const user = await UserFactory.create();
+    await User.update({ uuid: null }, { where: { id: user.id } });
+
+    await expect(getBaseEntityByLaravelTypeAndId(User.LARAVEL_TYPE, user.id)).rejects.toThrow(NotFoundException);
   });
 });

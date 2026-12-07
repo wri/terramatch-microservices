@@ -46,7 +46,13 @@ export class OrganisationsService {
   /** The full DTO of a single organisation, with the number of its projects. */
   async getFullDto(organisation: Organisation) {
     const totalProjects = await Project.count({ where: { organisationId: organisation.id } });
-    return new OrganisationFullDto(organisation, { totalProjects });
+    const logo = (await this.getLogos([organisation])).get(organisation.id) ?? null;
+    return new OrganisationFullDto(organisation, { totalProjects, logo });
+  }
+
+  /** The logo of each of the given organisations, keyed by organisation id. */
+  getLogos(organisations: Organisation[]) {
+    return this.mediaService.getLatestEmbeddedMedia(organisations, Organisation.MEDIA.logo.dbCollection);
   }
 
   async findMany(query: OrganisationIndexQueryDto) {

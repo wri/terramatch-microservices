@@ -383,6 +383,24 @@ export class MediaService {
     });
   }
 
+  /**
+   * The media in a single-file collection for each of the given owners, keyed by owner id. Uploading to
+   * a single-file collection doesn't remove the previous file, so the most recent upload is used. All
+   * owners must be of the same model type.
+   */
+  async getLatestEmbeddedMedia(owners: MediaOwnerModel[], collection: string) {
+    const latest = new Map<number, EmbeddedMediaDto>();
+    if (owners.length === 0) return latest;
+
+    const media = await Media.for(owners)
+      .collection(collection)
+      .findAll({ order: [["createdAt", "ASC"]] });
+    for (const item of media) {
+      latest.set(item.modelId, this.embeddedMediaDto(item));
+    }
+    return latest;
+  }
+
   async getMediaStream(media: Media) {
     return await this.fileService.readRemoteFile(this.bucket, `${media.id}/${media.fileName}`);
   }

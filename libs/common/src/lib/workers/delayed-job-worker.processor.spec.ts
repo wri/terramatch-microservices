@@ -55,7 +55,10 @@ describe("DelayedJobWorker", () => {
 
     it("Succeeds the delayed job if there is a payload returned", async () => {
       const org = await OrganisationFactory.create();
-      const document = buildJsonApi(OrganisationLightDto).addData(org.uuid, new OrganisationLightDto(org));
+      const document = buildJsonApi(OrganisationLightDto).addData(
+        org.uuid,
+        new OrganisationLightDto(org, { logo: null })
+      );
       const processor = new MockWorker({ payload: document });
       const job = await DelayedJobFactory.pending.create();
       await processor.process({ data: { delayedJobId: job.id } } as Job<DelayedJobData>);
@@ -70,7 +73,10 @@ describe("DelayedJobWorker", () => {
   describe("updateJobProgress", () => {
     it("sets update properties on the delayed job", async () => {
       const org = await OrganisationFactory.create();
-      const document = buildJsonApi(OrganisationLightDto).addData(org.uuid, new OrganisationLightDto(org));
+      const document = buildJsonApi(OrganisationLightDto).addData(
+        org.uuid,
+        new OrganisationLightDto(org, { logo: null })
+      );
       const delayedJob = await DelayedJobFactory.pending.create();
       const processor = new (class ProgressWorker extends DelayedJobWorker<DelayedJobData> {
         async processDelayedJob(job: Job<DelayedJobData>) {

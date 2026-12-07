@@ -14,7 +14,7 @@ import {
   UnauthorizedException,
   ValidationPipe
 } from "@nestjs/common";
-import { OrganisationJoinRequest, User } from "@terramatch-microservices/database/entities";
+import { Organisation, OrganisationJoinRequest, User } from "@terramatch-microservices/database/entities";
 import { PolicyService } from "@terramatch-microservices/common";
 import { ApiExtraModels, ApiOperation, ApiParam } from "@nestjs/swagger";
 import { Roles } from "./dto/roles.dto";
@@ -40,6 +40,7 @@ import { UserCreateBaseBody } from "./dto/user-create.dto";
 import { UserCreationService } from "./user-creation.service";
 import { UserQueryDto } from "./dto/user-query.dto";
 import { UsersService } from "./users.service";
+import { OrganisationsService } from "../organisations/organisations.service";
 import { SendLoginDetailsResponseDto } from "../auth/dto/verification-user-response.dto";
 import { SendLoginDetailsRequestDto } from "../auth/dto/send-login-details.dto";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
@@ -89,7 +90,8 @@ export class UsersController {
   constructor(
     private readonly policyService: PolicyService,
     private readonly userCreationService: UserCreationService,
-    private readonly usersService: UsersService
+    private readonly usersService: UsersService,
+    private readonly organisationsService: OrganisationsService
   ) {}
 
   @Get()
@@ -230,14 +232,15 @@ export class UsersController {
       project => new UserMonitoringPartnerProjectLightDto(project)
     );
 
+    const profileImage = (await this.usersService.getProfileImages([user])).get(user.id) ?? null;
     const userResource = document.addData(
       user.uuid ?? "no-uuid",
-      new UserDto(user, user.frameworks ?? [], await user.myFrameworks(), monitoringPartnerProjects)
+      new UserDto(user, user.frameworks ?? [], await user.myFrameworks(), profileImage, monitoringPartnerProjects)
     );
 
     const organisation = await user.loadOrganisation();
     if (organisation != null) {
-      const orgResource = document.addData(organisation.uuid, new OrganisationLightDto(organisation));
+      const orgResource = document.addData(organisation.uuid, await this.getOrganisationDto(organisation));
       userResource.relateTo("org", orgResource, { meta: { userStatus: APPROVED } });
     } else {
       // Users without an organisation are shown the status of their latest request to join one.
@@ -249,13 +252,18 @@ export class UsersController {
       if (joinRequest?.organisation != null) {
         const orgResource = document.addData(
           joinRequest.organisation.uuid,
-          new OrganisationLightDto(joinRequest.organisation)
+          await this.getOrganisationDto(joinRequest.organisation)
         );
         userResource.relateTo("org", orgResource, { meta: { userStatus: PENDING } });
       }
     }
 
     return document;
+  }
+
+  private async getOrganisationDto(organisation: Organisation) {
+    const logo = (await this.organisationsService.getLogos([organisation])).get(organisation.id) ?? null;
+    return new OrganisationLightDto(organisation, { logo });
   }
 
   @Post("sendLoginDetails")

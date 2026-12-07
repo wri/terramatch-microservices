@@ -18,8 +18,11 @@ import { UserCreationService } from "./user-creation.service";
 import { ValidLocale } from "@terramatch-microservices/database/constants/locale";
 import { mockUserContext, serialize } from "@terramatch-microservices/common/util/testing";
 import { UsersService } from "./users.service";
+import { OrganisationsService } from "../organisations/organisations.service";
+import { EmbeddedMediaDto } from "@terramatch-microservices/common/dto/media.dto";
 import { User } from "@terramatch-microservices/database/entities";
 import { Queue } from "bullmq";
+import { MediaService } from "@terramatch-microservices/common/media/media.service";
 
 const createRequest = (attributes: UserCreateAttributes = new UserCreateAttributes()) => ({
   data: { type: "users", attributes }
@@ -30,20 +33,28 @@ describe("UsersController", () => {
   let policyService: DeepMocked<PolicyService>;
   let userCreationService: DeepMocked<UserCreationService>;
   let usersService: DeepMocked<UsersService>;
+  let organisationsService: DeepMocked<OrganisationsService>;
   let realUsersService: UsersService;
   beforeEach(async () => {
-    realUsersService = new UsersService(createMock<Queue>());
+    realUsersService = new UsersService(createMock<Queue>(), createMock<MediaService>());
     const module: TestingModule = await Test.createTestingModule({
       controllers: [UsersController],
       providers: [
         { provide: PolicyService, useValue: (policyService = createMock<PolicyService>()) },
         { provide: UserCreationService, useValue: (userCreationService = createMock<UserCreationService>()) },
-        { provide: UsersService, useValue: (usersService = createMock<UsersService>()) }
+        { provide: UsersService, useValue: (usersService = createMock<UsersService>()) },
+        {
+          provide: OrganisationsService,
+          useValue: (organisationsService = createMock<OrganisationsService>({
+            getLogos: jest.fn().mockResolvedValue(new Map())
+          }))
+        }
       ]
     }).compile();
 
     controller = module.get<UsersController>(UsersController);
     usersService.update.mockImplementation((user, attrs) => realUsersService.update(user, attrs));
+    usersService.getProfileImages.mockResolvedValue(new Map());
     usersService.getMonitoringPartnerProjectsByUserIds.mockImplementation(ids =>
       realUsersService.getMonitoringPartnerProjectsByUserIds(ids)
     );
@@ -84,6 +95,27 @@ describe("UsersController", () => {
       expect((result.data as Resource).id).toBe(uuid);
     });
 
+    it("should include the user's profile image", async () => {
+      const user = await UserFactory.create();
+      const profileImage = { uuid: "image-uuid", url: "https://example.com/me.png" } as EmbeddedMediaDto;
+      usersService.getProfileImages.mockResolvedValue(new Map([[user.id, profileImage]]));
+      mockUserContext({ userId: user.id });
+
+      const result = serialize(await controller.findOne("me"));
+
+      expect(usersService.getProfileImages).toHaveBeenCalledWith([expect.objectContaining({ id: user.id })]);
+      expect((result.data as Resource).attributes.profileImage).toEqual(profileImage);
+    });
+
+    it("should return a null profile image when the user has none", async () => {
+      const user = await UserFactory.create();
+      mockUserContext({ userId: user.id });
+
+      const result = serialize(await controller.findOne("me"));
+
+      expect((result.data as Resource).attributes.profileImage).toBeNull();
+    });
+
     it("should return a document without includes if there is no org", async () => {
       const { id } = await UserFactory.create();
       mockUserContext({ userId: id });
@@ -93,12 +125,19 @@ describe("UsersController", () => {
 
     it("should include the user's org", async () => {
       const user = await UserFactory.create();
-      const org = await OrganisationFactory.create();
+      const org = await OrganisationFactory.create({ hqCountry: "MDG" });
       await user.$set("organisation", org);
+      const logo = { uuid: "logo-uuid", url: "https://example.com/logo.png" } as EmbeddedMediaDto;
+      organisationsService.getLogos.mockResolvedValue(new Map([[org.id, logo]]));
       mockUserContext({ userId: user.id });
       const result = serialize(await controller.findOne("me"));
+      expect(organisationsService.getLogos).toHaveBeenCalledWith([expect.objectContaining({ id: org.id })]);
       expect(result.included).toHaveLength(1);
-      expect(result.included![0]).toMatchObject({ type: "organisations", id: org.uuid });
+      expect(result.included![0]).toMatchObject({
+        type: "organisations",
+        id: org.uuid,
+        attributes: { lightResource: true, hqCountry: "MDG", logo }
+      });
       const data = result.data as Resource;
       expect(data.relationships?.org).toBeDefined();
       const relationship = data.relationships!.org.data as Relationship;

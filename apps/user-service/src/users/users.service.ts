@@ -21,6 +21,7 @@ import { assertValidRoleCombination } from "@terramatch-microservices/database/c
 import { UserQueryDto } from "./dto/user-query.dto";
 import { UserUpdateAttributes } from "./dto/user-update.dto";
 import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
+import { MediaService } from "@terramatch-microservices/common/media/media.service";
 
 // Users changing their own password must prove they know the current one. Admins setting another
 // user's password are not held to this.
@@ -35,7 +36,15 @@ const assertCurrentPassword = async ({ password }: User, currentPassword: string
 
 @Injectable()
 export class UsersService {
-  constructor(@InjectQueue("email") private readonly emailQueue: Queue) {}
+  constructor(
+    @InjectQueue("email") private readonly emailQueue: Queue,
+    private readonly mediaService: MediaService
+  ) {}
+
+  /** The profile image of each of the given users, keyed by user id. */
+  getProfileImages(users: User[]) {
+    return this.mediaService.getLatestEmbeddedMedia(users, User.MEDIA.profileImage.dbCollection);
+  }
   async getMonitoringPartnerProjectsByUserIds(userIds: number[]): Promise<Record<number, Project[]>> {
     const byUserId: Record<number, Project[]> = {};
     for (const id of userIds) {
@@ -152,6 +161,7 @@ export class UsersService {
 
   async addUsersToDocument(document: DocumentBuilder, users: User[]) {
     const monitoringByUser = await this.getMonitoringPartnerProjectsByUserIds(users.map(u => u.id));
+    const profileImages = await this.getProfileImages(users);
     for (const user of users) {
       const userFrameworks = typeof user.myFrameworks === "function" ? await user.myFrameworks() : [];
       const monitoringPartnerProjects = (monitoringByUser[user.id] ?? []).map(
@@ -159,7 +169,13 @@ export class UsersService {
       );
       document.addData(
         user.uuid ?? "no-uuid",
-        new UserDto(user, user.frameworks ?? [], userFrameworks, monitoringPartnerProjects)
+        new UserDto(
+          user,
+          user.frameworks ?? [],
+          userFrameworks,
+          profileImages.get(user.id) ?? null,
+          monitoringPartnerProjects
+        )
       );
     }
     return document;

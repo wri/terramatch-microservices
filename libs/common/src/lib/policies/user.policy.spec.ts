@@ -22,6 +22,33 @@ describe("UserPolicy", () => {
     jest.restoreAllMocks();
   });
 
+  describe("profile image files", () => {
+    const FILE_ACTIONS = ["uploadFiles", "updateFiles", "deleteFiles"];
+
+    it("allows managing your own files", async () => {
+      await expectCan(service, FILE_ACTIONS, await UserFactory.build({ id: 123 }));
+    });
+
+    it("disallows managing another user's files", async () => {
+      jest.spyOn(User, "findOne").mockResolvedValue(null);
+      await expectCannot(service, FILE_ACTIONS, await UserFactory.build({ id: 456 }));
+    });
+
+    it("allows managing any user's files as users-manage", async () => {
+      mockUserContext({ userId: 123, permissions: ["users-manage"] });
+      await expectCan(service, FILE_ACTIONS, await UserFactory.build({ id: 456 }));
+    });
+
+    it("allows managing any user's files as a verified admin", async () => {
+      const verifiedAdminUser = new User();
+      verifiedAdminUser.emailAddressVerifiedAt = new Date();
+      verifiedAdminUser.roles = ["admin-terrafund"];
+      jest.spyOn(User, "findOne").mockResolvedValue(verifiedAdminUser);
+
+      await expectCan(service, FILE_ACTIONS, await UserFactory.build({ id: 456 }));
+    });
+  });
+
   it("allows reading any user as admin", async () => {
     mockUserContext({ userId: 123, permissions: ["users-manage"] });
     await expectCan(service, "read", new User());

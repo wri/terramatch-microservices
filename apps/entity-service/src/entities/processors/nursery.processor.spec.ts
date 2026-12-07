@@ -176,12 +176,14 @@ describe("NurseryProcessor", () => {
       await NurseryFactory.create({ projectId, status: "approved", updateRequestStatus: "pending-approval" });
 
       await expectNurseries([draft, informationRequired, updateInformationRequired], { needsAction: true });
-      // The statuses are matched against the effective status.
-      await expectNurseries([informationRequired, updateInformationRequired], {
+      // The main status and the update request status are separate groups.
+      await expectNurseries([informationRequired], { needsAction: true, status: ["information-required"] });
+      await expectNurseries([updateInformationRequired], {
         needsAction: true,
-        status: ["information-required"]
+        status: ["approved"],
+        updateRequestStatus: ["information-required"]
       });
-      await expectNurseries([], { needsAction: true, status: ["approved", "pending-approval"] });
+      await expectNurseries([], { needsAction: true, status: ["pending-approval"] });
     });
 
     it("should throw an error if the project uuid is not found", async () => {

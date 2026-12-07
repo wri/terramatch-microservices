@@ -87,7 +87,9 @@ import {
 import { ProjectMetaDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 import { ReportCountsDto } from "./dto/report-counts.dto";
 import { EntityCountsDto, EntityCountsQueryDto } from "./dto/entity-counts.dto";
-import { ENTITY_NEEDS_ACTION_STATUSES } from "./entity-needs-action";
+import { ENTITY_NEEDS_ACTION_STATUSES, EntityNeedsActionFilterStatus } from "./entity-needs-action";
+import { NEEDS_ACTION_UPDATE_REQUEST_STATUSES } from "./report-filters";
+import { APPROVED } from "@terramatch-microservices/database/constants/status";
 import { EntitySearchParamsDto, EntitySearchQueryDto, EntitySearchResultDto } from "./dto/entity-search.dto";
 
 const ASSET_EXPORT_ENTITIES: EntityType[] = [
@@ -124,14 +126,19 @@ export class EntitiesController {
   @JsonApiResponse(ReportCountsDto)
   @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
   async reportCountsGet(@Query() query: ReportCountsQueryDto) {
-    const [totalReports, reportingPeriods, needsActionStatuses] = await Promise.all([
+    const [totalReports, reportingPeriods, needsActionFilters] = await Promise.all([
       this.entitiesService.countReports(query),
       this.entitiesService.reportingPeriods(query),
-      this.entitiesService.needsActionReportStatuses(query)
+      this.entitiesService.needsActionReportFilters(query)
     ]);
     return buildJsonApi(ReportCountsDto).addData(
       getStableRequestQuery(query),
-      new ReportCountsDto({ totalReports, reportingPeriods, needsActionStatuses })
+      new ReportCountsDto({
+        totalReports,
+        reportingPeriods,
+        needsActionStatuses: needsActionFilters?.statuses ?? null,
+        needsActionUpdateRequestStatuses: needsActionFilters?.updateRequestStatuses ?? null
+      })
     );
   }
 
@@ -163,19 +170,33 @@ export class EntitiesController {
    */
   private async countEntities(entity: "sites" | "nurseries", query: EntityCountsQueryDto) {
     const processor = this.entitiesService.createEntityProcessor(entity);
-    const count = async (status = query.status) =>
-      (await processor.findMany({ ...query, status, page: { number: 1, size: 1 } })).paginationTotal;
-    // With needsAction, also find which needs action statuses are present, replacing the requested statuses in turn.
-    const [total, statusTotals] = await Promise.all([
+    const count = async (filters: Pick<EntityCountsQueryDto, "status" | "updateRequestStatus"> = {}) =>
+      (await processor.findMany({ ...query, ...filters, page: { number: 1, size: 1 } })).paginationTotal;
+    // With needsAction, also find which needs action groups are present, selecting each of them in turn.
+    const needsAction = query.needsAction === true;
+    const [total, statusTotals, updateTotal] = await Promise.all([
       count(),
-      query.needsAction === true ? Promise.all(ENTITY_NEEDS_ACTION_STATUSES.map(status => count([status]))) : null
+      needsAction
+        ? Promise.all(ENTITY_NEEDS_ACTION_STATUSES.map(status => count({ status: [status], updateRequestStatus: [] })))
+        : [],
+      needsAction ? count({ status: [APPROVED], updateRequestStatus: [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES] }) : 0
     ]);
-    const needsActionStatuses =
-      statusTotals == null ? null : ENTITY_NEEDS_ACTION_STATUSES.filter((_, index) => statusTotals[index] > 0);
+    const statuses: EntityNeedsActionFilterStatus[] = ENTITY_NEEDS_ACTION_STATUSES.filter(
+      (_, index) => statusTotals[index] > 0
+    );
+    const hasUpdateGroup = updateTotal > 0;
     // Sites and nurseries share the entityCounts resource, so the entity is part of the ID.
     return buildJsonApi(EntityCountsDto).addData(
       `${entity}Counts${getStableRequestQuery(query)}`,
-      new EntityCountsDto({ total, needsActionStatuses })
+      new EntityCountsDto({
+        total,
+        needsActionStatuses: needsAction ? (hasUpdateGroup ? [...statuses, APPROVED] : statuses) : null,
+        needsActionUpdateRequestStatuses: needsAction
+          ? hasUpdateGroup
+            ? [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES]
+            : []
+          : null
+      })
     );
   }
 

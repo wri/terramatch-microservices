@@ -986,9 +986,13 @@ describe("ProjectProcessor", () => {
       expect(data.map(({ id }) => id)).toEqual([alpha.uuid]);
       expect(attributes[0]).toMatchObject({ sitesTotal: 3, sitesMatching: 2, sitesRequiringAttention: 2 });
 
-      // The statuses are matched against the effective status.
-      const infoRequired = await getIndex({ needsAction: true, status: ["information-required"] });
-      expect(infoRequired.attributes[0]).toMatchObject({ sitesMatching: 1 });
+      // The approved sites with an information required change request are their own group.
+      const updateInfoRequired = await getIndex({
+        needsAction: true,
+        status: ["approved"],
+        updateRequestStatus: ["information-required"]
+      });
+      expect(updateInfoRequired.attributes[0]).toMatchObject({ sitesMatching: 1 });
     });
 
     it("matches the search against the site and project names", async () => {

@@ -490,13 +490,13 @@ export class ProjectProcessor extends EntityProcessor<
   private nurseriesMetaWhere(query: NurseriesMetaQueryDto): WhereOptions {
     const clauses: WhereOptions[] = [...this.metaPermissionScope()];
     if (query.needsAction === true) {
-      // The statuses are matched against the effective status instead.
-      clauses.push(entityNeedsActionWhere(query.status));
-    } else if (query.status != null && query.status.length > 0) {
-      clauses.push({ status: { [Op.in]: query.status } });
-    }
-    if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
-      clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+      // The statuses and update request statuses select the needs action groups instead.
+      clauses.push(entityNeedsActionWhere(query.status, query.updateRequestStatus));
+    } else {
+      if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
+      if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
+        clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+      }
     }
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
@@ -645,13 +645,13 @@ export class ProjectProcessor extends EntityProcessor<
   private sitesMetaWhere(query: SitesMetaQueryDto): WhereOptions {
     const clauses: WhereOptions[] = [...this.metaPermissionScope()];
     if (query.needsAction === true) {
-      // The statuses are matched against the effective status instead.
-      clauses.push(entityNeedsActionWhere(query.status));
-    } else if (query.status != null && query.status.length > 0) {
-      clauses.push({ status: { [Op.in]: query.status } });
-    }
-    if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
-      clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+      // The statuses and update request statuses select the needs action groups instead.
+      clauses.push(entityNeedsActionWhere(query.status, query.updateRequestStatus));
+    } else {
+      if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
+      if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
+        clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+      }
     }
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;

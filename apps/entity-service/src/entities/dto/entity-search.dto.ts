@@ -1,5 +1,5 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsIn, IsNotEmpty, IsString } from "class-validator";
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID } from "class-validator";
 import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
 
@@ -17,6 +17,11 @@ export class EntitySearchQueryDto {
   @IsString()
   @IsNotEmpty()
   search: string;
+
+  @ApiProperty({ required: false, description: "Limits the matches to the records of this project" })
+  @IsOptional()
+  @IsUUID()
+  projectUuid?: string;
 }
 
 @JsonApiDto({ type: "entitySearchResults" })

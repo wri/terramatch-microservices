@@ -496,14 +496,27 @@ describe("EntitiesService", () => {
       expect(namesIn(document)).toEqual(["Quartzite A", "Quartzite CC", "Quartzite long name"]);
     });
 
+    it("lists a name once when several records suggest it", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create({ frameworkKey: "hbf", name: "Mosaic Project" });
+      await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery A" });
+      await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery B" });
+
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      await service.addFuzzySearchResults(document, "nurseries", "mosaic");
+      expect(namesIn(document)).toEqual(["Mosaic Project"]);
+    });
+
     it("returns at most 10 matches", async () => {
       setMockedPermissions("framework-hbf");
+      // A unique term keeps records left in the shared test database by earlier runs out of this search.
+      const term = `Limit${Date.now()}`;
       for (let i = 0; i < 11; i++) {
-        await NurseryFactory.create({ frameworkKey: "hbf", name: `Quartzite ${i}` });
+        await NurseryFactory.create({ frameworkKey: "hbf", name: `${term} ${i}` });
       }
 
       const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
-      await service.addFuzzySearchResults(document, "nurseries", "quartzite");
+      await service.addFuzzySearchResults(document, "nurseries", term);
       expect(namesIn(document)).toHaveLength(10);
     });
   });

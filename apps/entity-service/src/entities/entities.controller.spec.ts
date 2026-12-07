@@ -117,14 +117,16 @@ describe("EntitiesController", () => {
       entitiesService().countReports.mockResolvedValue(42);
       const reportingPeriods = [{ dueYear: 2025, dueMonth: 6 }];
       entitiesService().reportingPeriods.mockResolvedValue(reportingPeriods);
-      const query = { statuses: ["due"] } as ReportCountsQueryDto;
+      entitiesService().needsActionReportStatuses.mockResolvedValue(["due"]);
+      const query = { statuses: ["due"], needsAction: true } as ReportCountsQueryDto;
       const result = serialize(await controller.reportCountsGet(query));
       expect(entitiesService().countReports).toHaveBeenCalledWith(query);
       expect(entitiesService().reportingPeriods).toHaveBeenCalledWith(query);
+      expect(entitiesService().needsActionReportStatuses).toHaveBeenCalledWith(query);
       expect(result.data).toEqual({
-        id: "?statuses%5B0%5D=due",
+        id: "?needsAction=true&statuses%5B0%5D=due",
         type: "reportCounts",
-        attributes: { totalReports: 42, reportingPeriods }
+        attributes: { totalReports: 42, reportingPeriods, needsActionStatuses: ["due"] }
       });
     });
   });
@@ -139,8 +141,24 @@ describe("EntitiesController", () => {
       expect(result.data).toEqual({
         id: "sitesCounts?status%5B0%5D=approved&status%5B1%5D=draft",
         type: "entityCounts",
-        attributes: { total: 729 }
+        attributes: { total: 729, needsActionStatuses: null }
       });
+    });
+
+    it("lists the needs action statuses that are present with needsAction", async () => {
+      processor.findMany
+        .mockResolvedValueOnce({ models: [], paginationTotal: 3 })
+        .mockResolvedValueOnce({ models: [], paginationTotal: 3 })
+        .mockResolvedValueOnce({ models: [], paginationTotal: 0 });
+      const query = { status: ["draft", "information-required"], needsAction: true };
+      const result = serialize(await controller.sitesCountsGet(query));
+      expect(processor.findMany).toHaveBeenCalledWith({ ...query, status: ["draft"], page: { number: 1, size: 1 } });
+      expect(processor.findMany).toHaveBeenCalledWith({
+        ...query,
+        status: ["information-required"],
+        page: { number: 1, size: 1 }
+      });
+      expect(result.data).toMatchObject({ attributes: { total: 3, needsActionStatuses: ["draft"] } });
     });
   });
 
@@ -152,7 +170,7 @@ describe("EntitiesController", () => {
       expect(result.data).toEqual({
         id: "nurseriesCounts?status%5B0%5D=approved&status%5B1%5D=draft",
         type: "entityCounts",
-        attributes: { total: 12 }
+        attributes: { total: 12, needsActionStatuses: null }
       });
     });
   });

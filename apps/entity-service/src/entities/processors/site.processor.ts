@@ -25,7 +25,7 @@ import { FrameworkKey } from "@terramatch-microservices/database/constants/frame
 import { Includeable, Op, WhereOptions } from "sequelize";
 import { Dictionary, groupBy, sumBy } from "lodash";
 import { EntityQueryDto } from "../dto/entity-query.dto";
-import { ENTITY_NEEDS_ACTION_WHERE } from "../entity-needs-action";
+import { entityNeedsActionWhere } from "../entity-needs-action";
 import { EntityUpdateAttributes } from "../dto/entity-update.dto";
 import { PlantingStatus } from "@terramatch-microservices/database/constants/status";
 import { EntityCreateAttributes } from "../dto/entity-create.dto";
@@ -141,10 +141,12 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     if (accessWhere != null) builder.where(accessWhere);
 
     for (const term of SIMPLE_FILTERS) {
+      // With needsAction, the statuses are matched against the effective status below instead.
+      if (term === "status" && query.needsAction === true) continue;
       const field = ASSOCIATION_FIELD_MAP[term as keyof typeof ASSOCIATION_FIELD_MAP] ?? term;
       if (query[term] != null) builder.where({ [field]: query[term] });
     }
-    if (query.needsAction === true) builder.where(ENTITY_NEEDS_ACTION_WHERE);
+    if (query.needsAction === true) builder.where(entityNeedsActionWhere(query.status));
 
     if (query.country != null) {
       builder.where({ projectId: { [Op.in]: Project.forCountry(query.country) } });

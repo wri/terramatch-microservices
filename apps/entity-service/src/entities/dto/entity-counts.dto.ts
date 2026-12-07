@@ -2,6 +2,7 @@ import { ApiProperty } from "@nestjs/swagger";
 import { IsArray, IsOptional, IsString } from "class-validator";
 import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
+import { ENTITY_NEEDS_ACTION_STATUSES, EntityNeedsActionStatus } from "../entity-needs-action";
 import { TransformBooleanString } from "@terramatch-microservices/common/decorators/transform-boolean-string.decorator";
 
 // Virtual resource, like ReportCountsDto: the id is the entity plus the stable request query, so the client can tie the count to its filters.
@@ -13,6 +14,16 @@ export class EntityCountsDto {
 
   @ApiProperty({ description: "The total number of entities matching the requested filters" })
   total: number;
+
+  @ApiProperty({
+    nullable: true,
+    isArray: true,
+    enum: ENTITY_NEEDS_ACTION_STATUSES,
+    description:
+      "Only with needsAction: the statuses that at least one entity needing action has (by effective status), " +
+      "regardless of the requested statuses. Null without needsAction."
+  })
+  needsActionStatuses: EntityNeedsActionStatus[] | null;
 }
 
 /** Only the filters the sites and nurseries index totals use. */

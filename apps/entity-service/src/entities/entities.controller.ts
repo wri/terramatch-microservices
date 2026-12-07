@@ -87,6 +87,7 @@ import {
 import { ProjectMetaDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 import { ReportCountsDto } from "./dto/report-counts.dto";
 import { EntityCountsDto, EntityCountsQueryDto } from "./dto/entity-counts.dto";
+import { ENTITY_NEEDS_ACTION_STATUSES } from "./entity-needs-action";
 import { EntitySearchParamsDto, EntitySearchQueryDto, EntitySearchResultDto } from "./dto/entity-search.dto";
 
 const ASSET_EXPORT_ENTITIES: EntityType[] = [
@@ -123,13 +124,14 @@ export class EntitiesController {
   @JsonApiResponse(ReportCountsDto)
   @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
   async reportCountsGet(@Query() query: ReportCountsQueryDto) {
-    const [totalReports, reportingPeriods] = await Promise.all([
+    const [totalReports, reportingPeriods, needsActionStatuses] = await Promise.all([
       this.entitiesService.countReports(query),
-      this.entitiesService.reportingPeriods(query)
+      this.entitiesService.reportingPeriods(query),
+      this.entitiesService.needsActionReportStatuses(query)
     ]);
     return buildJsonApi(ReportCountsDto).addData(
       getStableRequestQuery(query),
-      new ReportCountsDto({ totalReports, reportingPeriods })
+      new ReportCountsDto({ totalReports, reportingPeriods, needsActionStatuses })
     );
   }
 
@@ -161,11 +163,19 @@ export class EntitiesController {
    */
   private async countEntities(entity: "sites" | "nurseries", query: EntityCountsQueryDto) {
     const processor = this.entitiesService.createEntityProcessor(entity);
-    const { paginationTotal } = await processor.findMany({ ...query, page: { number: 1, size: 1 } });
+    const count = async (status = query.status) =>
+      (await processor.findMany({ ...query, status, page: { number: 1, size: 1 } })).paginationTotal;
+    // With needsAction, also find which needs action statuses are present, replacing the requested statuses in turn.
+    const [total, statusTotals] = await Promise.all([
+      count(),
+      query.needsAction === true ? Promise.all(ENTITY_NEEDS_ACTION_STATUSES.map(status => count([status]))) : null
+    ]);
+    const needsActionStatuses =
+      statusTotals == null ? null : ENTITY_NEEDS_ACTION_STATUSES.filter((_, index) => statusTotals[index] > 0);
     // Sites and nurseries share the entityCounts resource, so the entity is part of the ID.
     return buildJsonApi(EntityCountsDto).addData(
       `${entity}Counts${getStableRequestQuery(query)}`,
-      new EntityCountsDto({ total: paginationTotal })
+      new EntityCountsDto({ total, needsActionStatuses })
     );
   }
 

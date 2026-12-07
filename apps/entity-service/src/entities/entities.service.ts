@@ -81,7 +81,12 @@ import { Subquery } from "@terramatch-microservices/database/util/subquery.build
 import { DateTime } from "luxon";
 import { REPORT_COUNT_TYPES, ReportCountsQueryDto, ReportCountType } from "./dto/report-counts-query.dto";
 import { ReportingPeriodDto } from "./dto/report-counts.dto";
-import { filteredReportsSubquery, REPORT_FILTER_MODELS, ReportFilter } from "./report-filters";
+import {
+  filteredReportsSubquery,
+  REPORT_FILTER_MODELS,
+  REPORT_NEEDS_ACTION_STATUSES,
+  ReportFilter
+} from "./report-filters";
 
 // The keys of this array must match the type in the resulting DTO.
 export const ENTITY_PROCESSORS = {
@@ -234,6 +239,19 @@ export class EntitiesService {
       )
     );
     return sum(counts);
+  }
+
+  /**
+   * With needsAction, returns the needs action statuses that at least one report matching the rest of the query has
+   * (by effective status). The requested statuses are replaced by each of these in turn. Returns null without needsAction.
+   */
+  async needsActionReportStatuses(query: ReportCountsQueryDto) {
+    if (query.needsAction !== true) return null;
+
+    const counts = await Promise.all(
+      REPORT_NEEDS_ACTION_STATUSES.map(status => this.countReports({ ...query, statuses: [status] }))
+    );
+    return REPORT_NEEDS_ACTION_STATUSES.filter((_, index) => counts[index] > 0);
   }
 
   /**

@@ -12,7 +12,7 @@ const PLANTING_STATUS_FILTERS = [...PLANTING_STATUSES, PLANTING_STATUS_NOT_AVAIL
 export type PlantingStatusFilter = (typeof PLANTING_STATUS_FILTERS)[number];
 
 export class ProjectsMetaQueryDto extends IntersectionType(NumberPage) {
-  @ApiProperty({ required: false, description: "Matches project names" })
+  @ApiProperty({ required: false, description: "Matches project or organisation names" })
   @IsOptional()
   @IsString()
   search?: string;

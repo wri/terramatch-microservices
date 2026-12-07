@@ -10,7 +10,7 @@ import {
   TreeSpecies
 } from "@terramatch-microservices/database/entities";
 import { NurseryFullDto, NurseryLightDto, NurseryMedia } from "../dto/nursery.dto";
-import { EntityProcessor, ExportAllOptions, FuzzySearchMatch } from "./entity-processor";
+import { EntityProcessor, ExportAllOptions, FuzzySearchMatch, matchingFuzzyNames } from "./entity-processor";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { entityNeedsActionWhere } from "../entity-needs-action";
 import { col, fn, Includeable, Op, WhereOptions } from "sequelize";
@@ -36,7 +36,7 @@ import { TaskDue } from "@terramatch-microservices/database/constants/scheduled-
 import { Literal } from "sequelize/types/utils";
 import { ProgressTick } from "../entities.service";
 import { DRAFT } from "@terramatch-microservices/database/constants/status";
-import { FuzzySearchQueryBuilder } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 
 const SIMPLE_FILTERS: (keyof EntityQueryDto)[] = [
   "status",
@@ -91,17 +91,44 @@ export class NurseryProcessor extends EntityProcessor<
   NurseryFullDto,
   EntityUpdateAttributes
 > {
-  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
     const accessWhere = this.fuzzySearchAccessWhere();
     if (accessWhere == null) return [];
 
-    const builder = new FuzzySearchQueryBuilder(Nursery, "name")
-      .matchAnywhere()
-      .attributes(["uuid", "name"])
-      .where(accessWhere);
-
-    const records = await builder.execute(search);
-    return records.map(record => ({ uuid: record.uuid, name: record.name }));
+    // Matches the same fields as the index search: the nursery, its project and the project's organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const records = await Nursery.findAll({
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { name: { [Op.like]: term } },
+              { "$project.name$": { [Op.like]: term } },
+              { "$project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      attributes: ["uuid", "name"],
+      include: [
+        {
+          association: "project",
+          attributes: ["uuid", "name"],
+          include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+        }
+      ],
+      order: [
+        [fn("length", col("Nursery.name")), "ASC"],
+        [col("Nursery.name"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      records.flatMap(record => [record, record.project, record.project?.organisation])
+    );
   }
 
   /** Limits a fuzzy search to the nurseries the current user may read, based on their permissions. */

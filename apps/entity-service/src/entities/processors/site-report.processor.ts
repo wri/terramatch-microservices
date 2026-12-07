@@ -11,7 +11,7 @@ import {
   Tracking,
   TreeSpecies
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor, FuzzySearchMatch } from "./entity-processor";
+import { ExportAllOptions, ReportProcessor, FuzzySearchMatch, matchingFuzzyNames } from "./entity-processor";
 import { EntityQueryDto, SideloadType } from "../dto/entity-query.dto";
 import { Includeable, literal, Op, WhereOptions, col, fn } from "sequelize";
 import { BadRequestException, InternalServerErrorException, NotFoundException } from "@nestjs/common";
@@ -115,20 +115,38 @@ export class SiteReportProcessor extends ReportProcessor<
   SiteReportFullDto,
   ReportUpdateAttributes
 > {
-  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
-    // The report is listed under the site's name, so the search matches that name.
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    // The report is listed under its site, so the search matches the site, its project and the project's organisation.
     const accessWhere = this.fuzzySearchAccessWhere();
     if (accessWhere == null) return [];
 
+    const term = `%${escapeLikeTerm(search)}%`;
     const reports = await SiteReport.findAll({
-      where: accessWhere,
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$site.project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { "$site.name$": { [Op.like]: term } },
+              { "$site.project.name$": { [Op.like]: term } },
+              { "$site.project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
       include: [
         {
           model: Site,
-          attributes: ["name"],
+          attributes: ["uuid", "name"],
           required: true,
-          where: { name: { [Op.like]: `%${escapeLikeTerm(search)}%` } },
-          include: [{ association: "project", attributes: [] }]
+          include: [
+            {
+              association: "project",
+              attributes: ["uuid", "name"],
+              include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+            }
+          ]
         }
       ],
       order: [
@@ -137,7 +155,10 @@ export class SiteReportProcessor extends ReportProcessor<
       ],
       limit: FUZZY_SEARCH_LIMIT
     });
-    return reports.map(report => ({ uuid: report.uuid, name: report.site?.name ?? null }));
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [report.site, report.site?.project, report.site?.project?.organisation])
+    );
   }
 
   /** Limits a fuzzy search to the site reports the current user may read, based on their permissions. */

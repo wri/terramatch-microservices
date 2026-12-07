@@ -285,6 +285,14 @@ describe("SiteProcessor", () => {
       await expectSites([site], { searchFilter: "Boring" });
     });
 
+    it("should support search by organisation name", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Quokka Org" });
+      const project = await ProjectFactory.create({ name: "Plain Project", organisationId: organisation.id });
+      const site = await SiteFactory.create({ name: "Plain Site", projectId: project.id });
+
+      await expectSites([site], { search: "Quokka" });
+    });
+
     describe("processSideloads", () => {
       it("should throw", async () => {
         setMockedPermissions("framework-terrafund-non-profits");
@@ -315,6 +323,27 @@ describe("SiteProcessor", () => {
 
       const result = await search("fore");
       expect(names(result)).toEqual(["Rainforest", "Forest Edge", "North Forest Restoration"]);
+    });
+
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create();
+      await SiteFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Zephyr Mine" });
+      await SiteFactory.create({ frameworkKey: "hbf", name: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names that contain the search", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({ name: "Zephyr Project", organisationId: organisation.id });
+      await SiteFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Site A" });
+      await SiteFactory.create({ frameworkKey: "hbf", name: "Site B" });
+
+      expect(names(await search("zephyr project"))).toEqual(["Zephyr Project"]);
+      expect(names(await search("zephyr org"))).toEqual(["Zephyr Org"]);
     });
 
     it("returns only sites in the user's projects for manage-own", async () => {

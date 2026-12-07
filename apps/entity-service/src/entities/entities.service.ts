@@ -401,17 +401,29 @@ export class EntitiesService {
    * Adds the names matching the search to the document. "reports" searches the project, site and nursery reports in
    * one pass, so the closest names come first across all of them. The result is limited to FUZZY_SEARCH_LIMIT.
    */
-  async addFuzzySearchResults(document: DocumentBuilder, entity: FuzzySearchEntity, search: string) {
+  async addFuzzySearchResults(
+    document: DocumentBuilder,
+    entity: FuzzySearchEntity,
+    search: string,
+    projectUuid?: string
+  ) {
     const matches = (
       await Promise.all(
-        FUZZY_SEARCH_TYPES[entity].map(type => this.createEntityProcessor(type).fuzzySearchMatches(search))
+        FUZZY_SEARCH_TYPES[entity].map(type => this.createEntityProcessor(type).fuzzySearchMatches(search, projectUuid))
       )
     ).flat();
     matches.sort((a, b) => {
       const byLength = (a.name ?? "").length - (b.name ?? "").length;
       return byLength !== 0 ? byLength : (a.name ?? "").localeCompare(b.name ?? "");
     });
-    for (const { uuid, name } of matches.slice(0, FUZZY_SEARCH_LIMIT)) {
+    const seenNames = new Set<string>();
+    const unique = matches.filter(({ name }) => {
+      const key = (name ?? "").toLowerCase();
+      if (seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    });
+    for (const { uuid, name } of unique.slice(0, FUZZY_SEARCH_LIMIT)) {
       document.addData(uuid, new EntitySearchResultDto({ uuid, name }));
     }
   }

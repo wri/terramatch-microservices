@@ -1,4 +1,11 @@
-import { Aggregate, aggregateColumns, EntityProcessor, ExportAllOptions, FuzzySearchMatch } from "./entity-processor";
+import {
+  Aggregate,
+  aggregateColumns,
+  EntityProcessor,
+  ExportAllOptions,
+  FuzzySearchMatch,
+  matchingFuzzyNames
+} from "./entity-processor";
 import {
   Framework,
   Media,
@@ -22,7 +29,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { FrameworkKey } from "@terramatch-microservices/database/constants/framework";
-import { Includeable, Op, WhereOptions } from "sequelize";
+import { col, fn, Includeable, Op, WhereOptions } from "sequelize";
 import { Dictionary, groupBy, sumBy } from "lodash";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { entityNeedsActionWhere } from "../entity-needs-action";
@@ -31,7 +38,7 @@ import { PlantingStatus } from "@terramatch-microservices/database/constants/sta
 import { EntityCreateAttributes } from "../dto/entity-create.dto";
 import { DateTime } from "luxon";
 import { PaginatedQueryBuilder } from "@terramatch-microservices/common/util/paginated-query.builder";
-import { FuzzySearchQueryBuilder } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { normalizedFileName } from "@terramatch-microservices/common/util/fileNames";
 import { Archiver } from "archiver";
 import { Response } from "express";
@@ -159,7 +166,8 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       builder.where({
         [Op.or]: [
           { name: { [Op.like]: `%${query.search ?? query.searchFilter}%` } },
-          { "$project.name$": { [Op.like]: `%${query.search}%` } }
+          { "$project.name$": { [Op.like]: `%${query.search}%` } },
+          { "$project.organisation.name$": { [Op.like]: `%${query.search}%` } }
         ]
       });
     }
@@ -193,17 +201,44 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     return { models: await builder.execute(), paginationTotal: await builder.paginationTotal() };
   }
 
-  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
     const accessWhere = this.accessWhere();
     if (accessWhere == null) return [];
 
-    const builder = new FuzzySearchQueryBuilder(Site, "name")
-      .matchAnywhere()
-      .attributes(["uuid", "name"])
-      .where(accessWhere);
-
-    const sites = await builder.execute(search);
-    return sites.map(site => ({ uuid: site.uuid, name: site.name }));
+    // Matches the same fields as the index search: the site, its project and the project's organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const sites = await Site.findAll({
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { name: { [Op.like]: term } },
+              { "$project.name$": { [Op.like]: term } },
+              { "$project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      attributes: ["uuid", "name"],
+      include: [
+        {
+          association: "project",
+          attributes: ["uuid", "name"],
+          include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+        }
+      ],
+      order: [
+        [fn("length", col("Site.name")), "ASC"],
+        [col("Site.name"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      sites.flatMap(site => [site, site.project, site.project?.organisation])
+    );
   }
 
   /**

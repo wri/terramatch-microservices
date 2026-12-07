@@ -7,7 +7,7 @@ import {
   ProjectReport,
   ProjectUser
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor, FuzzySearchMatch } from "./entity-processor";
+import { ExportAllOptions, ReportProcessor, FuzzySearchMatch, matchingFuzzyNames } from "./entity-processor";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { Includeable, literal, Op, WhereOptions, col, fn } from "sequelize";
 import { BadRequestException, InternalServerErrorException, NotFoundException } from "@nestjs/common";
@@ -95,20 +95,38 @@ export class NurseryReportProcessor extends ReportProcessor<
   NurseryReportFullDto,
   ReportUpdateAttributes
 > {
-  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
-    // The report is listed under the nursery's name, so the search matches that name.
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    // The report is listed under its nursery, so the search matches the nursery, its project and the project's organisation.
     const accessWhere = this.fuzzySearchAccessWhere();
     if (accessWhere == null) return [];
 
+    const term = `%${escapeLikeTerm(search)}%`;
     const reports = await NurseryReport.findAll({
-      where: accessWhere,
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$nursery.project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { "$nursery.name$": { [Op.like]: term } },
+              { "$nursery.project.name$": { [Op.like]: term } },
+              { "$nursery.project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
       include: [
         {
           model: Nursery,
-          attributes: ["name"],
+          attributes: ["uuid", "name"],
           required: true,
-          where: { name: { [Op.like]: `%${escapeLikeTerm(search)}%` } },
-          include: [{ association: "project", attributes: [] }]
+          include: [
+            {
+              association: "project",
+              attributes: ["uuid", "name"],
+              include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+            }
+          ]
         }
       ],
       order: [
@@ -117,7 +135,10 @@ export class NurseryReportProcessor extends ReportProcessor<
       ],
       limit: FUZZY_SEARCH_LIMIT
     });
-    return reports.map(report => ({ uuid: report.uuid, name: report.nursery?.name ?? null }));
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [report.nursery, report.nursery?.project, report.nursery?.project?.organisation])
+    );
   }
 
   /** Limits a fuzzy search to the nursery reports the current user may read, based on their permissions. */

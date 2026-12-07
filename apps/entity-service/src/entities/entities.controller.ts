@@ -291,10 +291,15 @@ export class EntitiesController {
   @JsonApiResponse({ data: EntitySearchResultDto, hasMany: true })
   @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
   @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
-  async entityFuzzySearch(@Param() { entity }: EntitySearchParamsDto, @Query() { search }: EntitySearchQueryDto) {
+  async entityFuzzySearch(
+    @Param() { entity }: EntitySearchParamsDto,
+    @Query() { search, projectUuid }: EntitySearchQueryDto
+  ) {
     const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
-    await this.entitiesService.addFuzzySearchResults(document, entity, search);
-    document.addIndex({ requestPath: `/entities/v3/${entity}/fuzzySearch${getStableRequestQuery({ search })}` });
+    await this.entitiesService.addFuzzySearchResults(document, entity, search, projectUuid);
+    document.addIndex({
+      requestPath: `/entities/v3/${entity}/fuzzySearch${getStableRequestQuery({ search, projectUuid })}`
+    });
     return document;
   }
 

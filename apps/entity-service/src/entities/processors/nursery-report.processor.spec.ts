@@ -709,6 +709,30 @@ describe("NurseryReportProcessor", () => {
   });
 
   describe("fuzzySearchMatches", () => {
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create();
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Zephyr Mine" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+      const other = await NurseryFactory.create({ frameworkKey: "hbf", name: "Zephyr Other" });
+      await NurseryReportFactory.create({ nurseryId: other.id, frameworkKey: "hbf" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names of the reports' nurseries", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({ name: "Zephyr Project", organisationId: organisation.id });
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery A" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("zephyr project")).toEqual(["Zephyr Project"]);
+      expect(await names("zephyr org")).toEqual(["Zephyr Org"]);
+    });
+
     it("returns the reports of the nurseries in the user's frameworks containing the search", async () => {
       setMockedPermissions("framework-hbf");
       const nursery = await NurseryFactory.create({ frameworkKey: "hbf", name: "Zephyr Nursery" });

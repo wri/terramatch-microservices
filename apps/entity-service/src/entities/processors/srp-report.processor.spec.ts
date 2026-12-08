@@ -5,6 +5,7 @@ import { orderBy, reverse, sortBy } from "lodash";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import {
   FormFactory,
+  OrganisationFactory,
   ProjectFactory,
   ProjectUserFactory,
   SrpReportFactory
@@ -306,6 +307,29 @@ describe("SrpReportProcessor", () => {
         "$project.is_test$": false,
         projectId: { [Op.in]: projectIdResult }
       }));
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("suggests the report, project and organisation names containing the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Quasar Org" });
+      const project = await ProjectFactory.create({ name: "Quasar Project", organisationId: organisation.id });
+      await SrpReportFactory.create({ projectId: project.id, title: "Quasar Report" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("quasar report")).toEqual(["Quasar Report"]);
+      expect(await names("quasar project")).toEqual(["Quasar Project"]);
+      expect(await names("quasar org")).toEqual(["Quasar Org"]);
+    });
+
+    it("limits the matches to the given project", async () => {
+      const mine = await ProjectFactory.create();
+      const theirs = await ProjectFactory.create();
+      await SrpReportFactory.create({ projectId: mine.id, title: "Quasar Mine" });
+      await SrpReportFactory.create({ projectId: theirs.id, title: "Quasar Theirs" });
+
+      const matches = await processor.fuzzySearchMatches("quasar", mine.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Quasar Mine"]);
     });
   });
 });

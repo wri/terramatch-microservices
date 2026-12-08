@@ -108,12 +108,14 @@ export const ENTITY_PROCESSORS = {
 export type ProcessableEntity = keyof typeof ENTITY_PROCESSORS;
 export const PROCESSABLE_ENTITIES = Object.keys(ENTITY_PROCESSORS) as ProcessableEntity[];
 
-// Entity types each fuzzy search request covers. "reports" is answered by the three progress report types together.
+// Entity types each fuzzy search request covers. "reports" is answered by the three progress report types together,
+// and "additionalReports" by the three additional report types (financial, SRP and disturbance) together.
 const FUZZY_SEARCH_TYPES: Record<FuzzySearchEntity, ProcessableEntity[]> = {
   sites: ["sites"],
   nurseries: ["nurseries"],
   projects: ["projects"],
-  reports: ["projectReports", "siteReports", "nurseryReports"]
+  reports: ["projectReports", "siteReports", "nurseryReports"],
+  additionalReports: ["financialReports", "srpReports", "disturbanceReports"]
 };
 export const POLYGON_STATUSES_FILTERS = [
   "no-polygons",

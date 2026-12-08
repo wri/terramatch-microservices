@@ -4,6 +4,7 @@ import { EntitiesService, ProcessableAssociation, ProcessableEntity } from "./en
 import { MediaService } from "@terramatch-microservices/common/media/media.service";
 import { DeepMocked } from "@golevelup/ts-jest";
 import { BadRequestException } from "@nestjs/common";
+import { EntityProcessor } from "./processors/entity-processor";
 import { Media, Project } from "@terramatch-microservices/database/entities";
 import {
   DisturbanceReportFactory,
@@ -520,8 +521,8 @@ describe("EntitiesService", () => {
     const namesIn = (document: ReturnType<typeof buildJsonApi>) =>
       (serialize(document).data as Resource[]).map(({ attributes }) => attributes.name);
 
-    it("rejects fuzzy search for an entity whose processor does not support it", async () => {
-      await expect(service.createEntityProcessor("financialReports").fuzzySearchMatches("quartzite")).rejects.toThrow(
+    it("rejects fuzzy search for a processor that does not override it", async () => {
+      await expect(EntityProcessor.prototype.fuzzySearchMatches.call(undefined, "quartzite")).rejects.toThrow(
         BadRequestException
       );
     });

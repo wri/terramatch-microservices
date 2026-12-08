@@ -4,6 +4,7 @@ import * as Entities from "./entities";
 import { SequelizeModuleOptions, SequelizeOptionsFactory } from "@nestjs/sequelize";
 import { Model } from "sequelize-typescript";
 import { getStateMachine, getStateMachineProperties } from "./util/model-column-state-machine";
+import { isEmpty } from "lodash";
 
 export const SEQUELIZE_GLOBAL_HOOKS = {
   afterSave: async function (model: Model) {
@@ -17,12 +18,32 @@ export const SEQUELIZE_GLOBAL_HOOKS = {
   }
 };
 
+/**
+ * Services whose reads may be served by the read replica. A service belongs here only if none of
+ * its work needs to read data that was written moments earlier, because the replica lags behind the
+ * primary.
+ */
+const READ_REPLICA_SERVICES = ["unified-database-service"];
+
+/**
+ * True when this process is a deployed service that reads from the replica whenever DB_READ_HOST is
+ * set. A REPL always uses the primary: scripts and migrations often read what they just wrote.
+ */
+export const isReadReplicaService = () =>
+  process.env["REPL"] !== "true" && READ_REPLICA_SERVICES.includes(process.env["SERVICE"] ?? "");
+
 @Injectable()
 export class SequelizeConfigService implements SequelizeOptionsFactory {
   constructor(protected readonly configService: ConfigService) {}
 
   createSequelizeOptions(): SequelizeModuleOptions {
     const logger = new Logger("Sequelize");
+    const readHost = this.configService.get<string>("DB_READ_HOST");
+    const useReadReplica = isReadReplicaService() && !isEmpty(readHost);
+    if (useReadReplica) {
+      logger.log(`Sending reads to the read replica at ${readHost}`);
+    }
+
     return {
       dialect: "mariadb",
       dialectOptions: {
@@ -37,6 +58,10 @@ export class SequelizeConfigService implements SequelizeOptionsFactory {
       username: this.configService.get<string>("DB_USERNAME"),
       password: this.configService.get<string>("DB_PASSWORD"),
       database: this.configService.get<string>("DB_DATABASE"),
+      // With replication, Sequelize sends SELECTs outside a transaction to the read pool and
+      // everything else to the write pool. Both inherit the connection settings above, so the
+      // replica only needs its host.
+      replication: useReadReplica ? { read: [{ host: readHost }], write: {} } : undefined,
       synchronize: false,
       models: Object.values(Entities),
       hooks: SEQUELIZE_GLOBAL_HOOKS,

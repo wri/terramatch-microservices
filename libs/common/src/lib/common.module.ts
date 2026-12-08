@@ -9,7 +9,8 @@ import { EmailService } from "./email/email.service";
 import { MediaService } from "./media/media.service";
 import { SlackService } from "./slack/slack.service";
 import { DatabaseModule } from "@terramatch-microservices/database";
-import { isReadReplicaService } from "@terramatch-microservices/database/sequelize-config.service";
+import { isReadReplicaProcess } from "@terramatch-microservices/database/sequelize-config.service";
+import { getWorker } from "@terramatch-microservices/database/util/worker";
 import { TransifexApiModule } from "@terramatch-microservices/transifex-api";
 import { EventEmitterModule } from "@nestjs/event-emitter";
 import { EventService } from "./events/event.service";
@@ -32,7 +33,8 @@ export const QUEUES = ["email", "analytics", "entities", "greenhouse", USER_DATA
 const IS_REPL = process.env["REPL"] === "true";
 // Shared queue jobs (emails, notifications, analytics) are usually queued right after a write and
 // read that data back, so a process reading from the lagging replica leaves them to the other services.
-const RUN_SHARED_PROCESSORS = !IS_REPL && !isReadReplicaService();
+// A worker deployment only processes its own queue.
+const RUN_SHARED_PROCESSORS = !IS_REPL && getWorker() == null && !isReadReplicaProcess();
 
 @Module({
   imports: [

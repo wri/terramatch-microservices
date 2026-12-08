@@ -1,5 +1,6 @@
 import { ConfigService } from "@nestjs/config";
-import { isReadReplicaService, SequelizeConfigService } from "./sequelize-config.service";
+import { isReadReplicaProcess, SequelizeConfigService } from "./sequelize-config.service";
+import { SCHEDULED_EXPORTS_WORKER } from "./util/worker";
 
 const createOptions = (env: Record<string, string>) =>
   new SequelizeConfigService(new ConfigService(env)).createSequelizeOptions();
@@ -11,26 +12,44 @@ describe("SequelizeConfigService", () => {
     process.env = { ...originalEnv };
   });
 
-  describe("isReadReplicaService", () => {
+  describe("isReadReplicaProcess", () => {
     it("is true for a listed service", () => {
       process.env["SERVICE"] = "unified-database-service";
-      expect(isReadReplicaService()).toBe(true);
+      expect(isReadReplicaProcess()).toBe(true);
     });
 
     it("is false for a service that is not listed", () => {
       process.env["SERVICE"] = "entity-service";
-      expect(isReadReplicaService()).toBe(false);
+      expect(isReadReplicaProcess()).toBe(false);
     });
 
     it("is false when no service is set", () => {
       delete process.env["SERVICE"];
-      expect(isReadReplicaService()).toBe(false);
+      expect(isReadReplicaProcess()).toBe(false);
+    });
+
+    it("is true for a listed worker", () => {
+      process.env["SERVICE"] = "entity-service";
+      process.env["WORKER"] = SCHEDULED_EXPORTS_WORKER;
+      expect(isReadReplicaProcess()).toBe(true);
+    });
+
+    it("is false for the API deployment of a service with a listed worker", () => {
+      process.env["SERVICE"] = "entity-service";
+      delete process.env["WORKER"];
+      expect(isReadReplicaProcess()).toBe(false);
+    });
+
+    it("is false for a worker that is not listed", () => {
+      process.env["SERVICE"] = "unified-database-service";
+      process.env["WORKER"] = SCHEDULED_EXPORTS_WORKER;
+      expect(isReadReplicaProcess()).toBe(false);
     });
 
     it("is false in a REPL for a listed service", () => {
       process.env["SERVICE"] = "unified-database-service";
       process.env["REPL"] = "true";
-      expect(isReadReplicaService()).toBe(false);
+      expect(isReadReplicaProcess()).toBe(false);
     });
   });
 

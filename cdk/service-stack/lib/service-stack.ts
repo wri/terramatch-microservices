@@ -1,14 +1,21 @@
 import { Duration, Stack, StackProps, Tags } from "aws-cdk-lib";
-import { PrivateSubnet, SecurityGroup, Vpc } from "aws-cdk-lib/aws-ec2";
+import { ISecurityGroup, ISubnet, PrivateSubnet, SecurityGroup, Vpc } from "aws-cdk-lib/aws-ec2";
 import { Construct } from "constructs";
 import { LogGroup } from "aws-cdk-lib/aws-logs";
 import { Repository } from "aws-cdk-lib/aws-ecr";
-import { Cluster, ContainerImage, LogDriver } from "aws-cdk-lib/aws-ecs";
+import {
+  Cluster,
+  ContainerImage,
+  FargateService,
+  FargateTaskDefinition,
+  ICluster,
+  LogDriver
+} from "aws-cdk-lib/aws-ecs";
 import {
   ApplicationLoadBalancedFargateService,
   ApplicationLoadBalancedFargateServiceProps
 } from "aws-cdk-lib/aws-ecs-patterns";
-import { Role } from "aws-cdk-lib/aws-iam";
+import { IRole, Role } from "aws-cdk-lib/aws-iam";
 import { upperFirst } from "lodash";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import { HostedZone } from "aws-cdk-lib/aws-route53";
@@ -46,6 +53,12 @@ const RIGHTSIZE_RECOMMENDATIONS: Record<string, Record<string, ApplicationLoadBa
       desiredCount: 2,
       minHealthyPercent: 50
     }
+  },
+  "entity-service-scheduled-exports": {
+    prod: {
+      cpu: 512,
+      memoryLimitMiB: 1024
+    }
   }
 };
 
@@ -66,12 +79,26 @@ const customizeFargate = (service: string, env: string, props: Mutable<Applicati
   return props;
 };
 
+type WorkerServiceProps = {
+  name: string;
+  env: string;
+  worker: string;
+  cluster: ICluster;
+  image: ContainerImage;
+  executionRole: IRole;
+  securityGroups: ISecurityGroup[];
+  subnets: ISubnet[];
+};
+
 export class ServiceStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
     const [env, service, imageTag] = extractFromEnv("TM_ENV", "TM_SERVICE", "IMAGE_TAG");
     const envName = upperFirst(env);
+    // Set for a worker deployment: the service's image, run with WORKER set so that it only processes
+    // that worker's queue, and with no load balancer.
+    const worker = process.env.TM_WORKER;
 
     // Identify the most recently updated service docker image
     const repository = Repository.fromRepositoryName(
@@ -109,6 +136,22 @@ export class ServiceStack extends Stack {
       })
     ];
 
+    const executionRole = Role.fromRoleName(this, `ecsTaskExecutionRole-${env}`, `ecsTaskExecutionRole-${env}`);
+
+    if (worker != null) {
+      this.createWorkerService({
+        name: `${service}-${worker}`,
+        env,
+        worker,
+        cluster,
+        image,
+        executionRole,
+        securityGroups,
+        subnets: privateSubnets
+      });
+      return;
+    }
+
     const serviceProps: Mutable<ApplicationLoadBalancedFargateServiceProps> = {
       serviceName: `terramatch-${service}-${env}`,
       cluster,
@@ -127,7 +170,7 @@ export class ServiceStack extends Stack {
           logGroup: LogGroup.fromLogGroupName(this, `${service}-${env}`, `ecs/${service}-${env}`),
           streamPrefix: `${service}-${env}`
         }),
-        executionRole: Role.fromRoleName(this, `ecsTaskExecutionRole-${env}`, `ecsTaskExecutionRole-${env}`)
+        executionRole
       },
       securityGroups: securityGroups,
       taskSubnets: { subnets: privateSubnets },
@@ -175,5 +218,56 @@ export class ServiceStack extends Stack {
       ]);
     }
     Tags.of(fargateService.loadBalancer).add("service", `${service}-${env}`);
+  }
+
+  private createWorkerService({
+    name,
+    env,
+    worker,
+    cluster,
+    image,
+    executionRole,
+    securityGroups,
+    subnets
+  }: WorkerServiceProps) {
+    const recommendation = RIGHTSIZE_RECOMMENDATIONS[name]?.[env];
+    const taskDefinition = new FargateTaskDefinition(this, `terramatch-${name}-${env}-task`, {
+      family: `terramatch-${name}-${env}`,
+      cpu: recommendation?.cpu ?? 256,
+      memoryLimitMiB: recommendation?.memoryLimitMiB ?? 512,
+      executionRole
+    });
+    taskDefinition.addContainer(`terramatch-${name}-${env}`, {
+      containerName: `terramatch-${name}-${env}`,
+      image,
+      environment: { WORKER: worker },
+      logging: LogDriver.awsLogs({
+        logGroup: LogGroup.fromLogGroupName(this, `${name}-${env}`, `ecs/${name}-${env}`),
+        streamPrefix: `${name}-${env}`
+      }),
+      // With no load balancer, ECS uses the container health check to replace an unhealthy task and to
+      // decide whether a deployment succeeded. The app still serves /health on port 80.
+      healthCheck: {
+        command: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/health || exit 1"],
+        interval: Duration.seconds(30),
+        timeout: Duration.seconds(5),
+        startPeriod: Duration.seconds(60),
+        retries: 3
+      }
+    });
+
+    new FargateService(this, `terramatch-${name}-${env}`, {
+      serviceName: `terramatch-${name}-${env}`,
+      cluster,
+      taskDefinition,
+      desiredCount: 1,
+      minHealthyPercent: 100,
+      maxHealthyPercent: 200,
+      enableExecuteCommand: true,
+      securityGroups,
+      vpcSubnets: { subnets },
+      assignPublicIp: false,
+      circuitBreaker: { enable: true, rollback: true }
+    });
   }
 }

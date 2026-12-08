@@ -313,14 +313,12 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       attributes: ["speciesableId", "amount"]
     });
 
+    const treesByReportId = groupBy(treesPlanted, "speciesableId");
     const result: Record<string, number> = {};
 
     for (const site of sites) {
-      const siteId = site.id;
-      const siteReports = reportBySiteId[siteId] ?? [];
-      const siteReportIds = siteReports.map(r => r.id);
-      const treesForSite = treesPlanted.filter(t => siteReportIds.includes(t.speciesableId));
-      result[site.uuid] = sumBy(treesForSite, "amount") ?? 0;
+      const siteReports = reportBySiteId[site.id] ?? [];
+      result[site.uuid] = sumBy(siteReports, ({ id }) => sumBy(treesByReportId[id], "amount"));
     }
 
     return result;

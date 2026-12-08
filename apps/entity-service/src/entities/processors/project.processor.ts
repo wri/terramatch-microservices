@@ -685,11 +685,12 @@ export class ProjectProcessor extends EntityProcessor<
     const [projects, total] = await Promise.all([builder.execute(), builder.paginationTotal()]);
     if (projects.length > 0) await this.entitiesService.authorize("read", projects);
 
-    const [siteProgress, reportProgress, goals, nurseryTotals] = await Promise.all([
+    const [siteProgress, reportProgress, goals, nurseryTotals, siteTotals] = await Promise.all([
       this.siteProgressByProject(projects),
       this.reportProgressByProject(projects),
       this.restorationGoalsByProject(projects),
-      this.countByProject(Nursery.approved(), projects)
+      this.countByProject(Nursery, projects),
+      this.countByProject(Site, projects)
     ]);
 
     for (const project of projects) {
@@ -708,6 +709,7 @@ export class ProjectProcessor extends EntityProcessor<
           jobsCreatedGoal: project.jobsCreatedGoal,
           treesGrownGoal,
           totalHectaresRestoredGoal,
+          totalSites: siteTotals.get(project.id) ?? 0,
           totalNurseries: nurseryTotals.get(project.id) ?? 0,
           combinedWorkdayCount: siteWorkdays + projectWorkdays,
           ...siteMetrics,
@@ -782,7 +784,6 @@ export class ProjectProcessor extends EntityProcessor<
         return [
           id,
           {
-            totalSites: projectSites.length,
             treesPlantedCount: sumBy(metrics, site => site?.treesPlantedCount ?? 0),
             totalHectaresRestoredSum: sumBy(metrics, site => site?.totalHectaresRestoredSum ?? 0),
             combinedWorkdayCount: sumBy(metrics, site => site?.combinedWorkdayCount ?? 0),
@@ -887,7 +888,7 @@ export class ProjectProcessor extends EntityProcessor<
     );
   }
 
-  private async countByProject(model: typeof Nursery | typeof ProjectReport, projects: Project[]) {
+  private async countByProject(model: typeof Site | typeof Nursery | typeof ProjectReport, projects: Project[]) {
     const rows = (await (model as ModelCtor).findAll({
       attributes: ["projectId", [fn("COUNT", col("id")), "count"]],
       where: { projectId: { [Op.in]: projects.map(({ id }) => id) } },

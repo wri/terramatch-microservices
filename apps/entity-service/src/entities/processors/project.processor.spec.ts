@@ -1089,8 +1089,6 @@ describe("ProjectProcessor", () => {
 
       const shared = {
         plantingStatus: "in-progress",
-        totalSites: 1,
-        totalNurseries: 2,
         totalProjectReports: 3,
         treesPlantedCount: 100,
         seedsPlantedCount: 20,
@@ -1107,6 +1105,9 @@ describe("ProjectProcessor", () => {
       });
       expect(data.map(({ id }) => id)).toEqual([...projects, empty].map(({ uuid }) => uuid));
       // Workdays are 7 on the site report, 5 on the project report and 6 self-reported before the cutoff.
+      // Unlike the full DTO, the cards count the sites and nurseries in any status.
+      for (const { attributes } of data.slice(0, 3))
+        expect(attributes).toMatchObject({ totalSites: 2, totalNurseries: 3 });
       expect(data[0].attributes).toMatchObject({ ...shared, combinedWorkdayCount: 18, totalJobsCreated: 3 });
       // HBF counts the direct workdays as jobs.
       expect(data[1].attributes).toMatchObject({ ...shared, totalJobsCreated: 5, jobsCreatedGoal: 250 });

@@ -416,4 +416,22 @@ describe("FinancialReportProcessor", () => {
       expect(exportSpy).not.toHaveBeenCalled();
     });
   });
+
+  describe("fuzzySearchMatches", () => {
+    it("suggests the report and organisation names containing the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Nebula Org" });
+      await FinancialReportFactory.org(organisation).create({ title: "Nebula Report" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("nebula report")).toEqual(["Nebula Report"]);
+      expect(await names("nebula org")).toEqual(["Nebula Org"]);
+    });
+
+    it("matches no financial report for a project scope, as they belong to organisations", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Nebula Org" });
+      await FinancialReportFactory.org(organisation).create({ title: "Nebula Report" });
+
+      expect(await processor.fuzzySearchMatches("nebula", "7d1a2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b")).toEqual([]);
+    });
+  });
 });

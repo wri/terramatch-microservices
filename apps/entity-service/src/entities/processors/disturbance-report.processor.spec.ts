@@ -7,6 +7,7 @@ import {
   DisturbanceReportEntryFactory,
   DisturbanceReportFactory,
   MediaFactory,
+  OrganisationFactory,
   ProjectFactory,
   ProjectUserFactory
 } from "@terramatch-microservices/database/factories";
@@ -480,6 +481,29 @@ describe("DisturbanceReportProcessor", () => {
 
     it("throws if the project is not found", async () => {
       await expect(processor.create({ parentUuid: "fake-uuid" })).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("suggests the report, project and organisation names containing the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Quasar Org" });
+      const project = await ProjectFactory.create({ name: "Quasar Project", organisationId: organisation.id });
+      await DisturbanceReportFactory.create({ projectId: project.id, title: "Quasar Report" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("quasar report")).toEqual(["Quasar Report"]);
+      expect(await names("quasar project")).toEqual(["Quasar Project"]);
+      expect(await names("quasar org")).toEqual(["Quasar Org"]);
+    });
+
+    it("limits the matches to the given project", async () => {
+      const mine = await ProjectFactory.create();
+      const theirs = await ProjectFactory.create();
+      await DisturbanceReportFactory.create({ projectId: mine.id, title: "Quasar Mine" });
+      await DisturbanceReportFactory.create({ projectId: theirs.id, title: "Quasar Theirs" });
+
+      const matches = await processor.fuzzySearchMatches("quasar", mine.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Quasar Mine"]);
     });
   });
 });

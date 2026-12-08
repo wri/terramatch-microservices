@@ -88,10 +88,10 @@ export class ProjectMetaDto {
   @ApiProperty({ nullable: true, type: String, isArray: true, description: "Level 0 country codes" })
   level0Project: string[] | null;
 
-  @ApiProperty({ description: "Number of approved sites" })
+  @ApiProperty({ description: "Number of sites in any status" })
   totalSites: number;
 
-  @ApiProperty({ description: "Number of approved nurseries" })
+  @ApiProperty({ description: "Number of nurseries in any status" })
   totalNurseries: number;
 
   @ApiProperty({ description: "Number of project reports in any status" })

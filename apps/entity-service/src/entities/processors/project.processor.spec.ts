@@ -1227,6 +1227,33 @@ describe("ProjectProcessor", () => {
     });
   });
 
+  describe("getProjectsMetaFilterOptions", () => {
+    it("lists the programmes and countries of the user's projects once each", async () => {
+      const user = await UserFactory.create();
+      const projects = [
+        await ProjectFactory.create({ frameworkKey: "ppc", level0Project: ["KEN"] }),
+        await ProjectFactory.create({ frameworkKey: "ppc", level0Project: ["KEN"] }),
+        await ProjectFactory.create({ frameworkKey: "hbf", level0Project: ["GHA", "BRA"] }),
+        await ProjectFactory.create({ frameworkKey: null, level0Project: null })
+      ];
+      for (const { id } of projects)
+        await ProjectUserFactory.create({ userId: user.id, projectId: id, isManaging: true });
+      await ProjectFactory.create({ frameworkKey: "terrafund-enterprises", level0Project: ["PER"] });
+
+      mockContextForUser(user, "projects-manage");
+      expect(await processor.getProjectsMetaFilterOptions()).toEqual({
+        frameworkKeys: ["hbf", "ppc"],
+        countries: ["BRA", "GHA", "KEN"]
+      });
+    });
+
+    it("offers nothing to users without a project scope", async () => {
+      await ProjectFactory.create({ frameworkKey: "ppc", level0Project: ["KEN"] });
+      mockContextForUser(await UserFactory.create());
+      expect(await processor.getProjectsMetaFilterOptions()).toEqual({ frameworkKeys: [], countries: [] });
+    });
+  });
+
   describe("findOne", () => {
     it("returns the requested project", async () => {
       const project = await ProjectFactory.create({});

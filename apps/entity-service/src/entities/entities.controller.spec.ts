@@ -33,7 +33,7 @@ import { Queue } from "bullmq";
 import { EntityTranslationsService } from "./entity-translations.service";
 import { LocalizationService } from "@terramatch-microservices/common/localization/localization.service";
 import { ReportCountsQueryDto, ReportsMetaQueryDto } from "./dto/report-counts-query.dto";
-import { ProjectsMetaQueryDto } from "./dto/project-meta.dto";
+import { ProjectMetaFilterOptionsDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 
 export class StubProcessor extends EntityProcessor<Project, ProjectLightDto, ProjectFullDto, EntityUpdateData> {
   LIGHT_DTO = ProjectLightDto;
@@ -219,6 +219,15 @@ describe("EntitiesController", () => {
       const result = serialize(await controller.entityProjectsMetaIndex({ entity: "projects" }, query));
       expect(addProjectsMetaIndex).toHaveBeenCalledWith(expect.anything(), query);
       expect(result.meta.resourceType).toBe("projectMetas");
+    });
+  });
+
+  describe("entityProjectsMetaFilterOptions", () => {
+    it("should return the filter options resource", async () => {
+      const options = new ProjectMetaFilterOptionsDto({ frameworkKeys: ["ppc"], countries: ["KEN"] });
+      jest.spyOn(processor, "getProjectsMetaFilterOptions").mockResolvedValue(options);
+      const result = serialize(await controller.entityProjectsMetaFilterOptions({ entity: "projects" }));
+      expect(result.data).toMatchObject({ type: "projectMetaFilterOptions", id: "projects", attributes: options });
     });
   });
 

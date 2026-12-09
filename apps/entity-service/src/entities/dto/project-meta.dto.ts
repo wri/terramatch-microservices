@@ -124,3 +124,17 @@ export class ProjectMetaDto {
   @ApiProperty({ nullable: true, type: Number })
   jobsCreatedGoal: number | null;
 }
+
+/** The programmes and countries of the projects the My Projects index can list, for its filters. */
+@JsonApiDto({ type: "projectMetaFilterOptions" })
+export class ProjectMetaFilterOptionsDto {
+  constructor(data: ProjectMetaFilterOptionsDto) {
+    populateDto<ProjectMetaFilterOptionsDto>(this, data);
+  }
+
+  @ApiProperty({ isArray: true, type: String, description: "Framework keys of the projects, sorted" })
+  frameworkKeys: string[];
+
+  @ApiProperty({ isArray: true, type: String, description: "Level 0 country codes of the projects, sorted" })
+  countries: string[];
+}

@@ -84,7 +84,7 @@ import {
   ProjectSitesMetaDto,
   SitesMetaQueryDto
 } from "./dto/nurseries-meta.dto";
-import { ProjectMetaDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
+import { ProjectMetaDto, ProjectMetaFilterOptionsDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 import { ReportCountsDto } from "./dto/report-counts.dto";
 import { EntityCountsDto, EntityCountsQueryDto } from "./dto/entity-counts.dto";
 import { ENTITY_NEEDS_ACTION_STATUSES, EntityNeedsActionFilterStatus } from "./entity-needs-action";
@@ -279,6 +279,19 @@ export class EntitiesController {
     const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
     await processor.addProjectsMetaIndex(document, query);
     return document;
+  }
+
+  @Get(":entity/projectsMetaFilterOptions")
+  @ApiOperation({
+    operationId: "entityProjectsMetaFilterOptions",
+    summary: "Get the programmes and countries of the projects the My Projects index can list."
+  })
+  @JsonApiResponse(ProjectMetaFilterOptionsDto)
+  @ExceptionResponse(BadRequestException, { description: "Path params invalid" })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
+  async entityProjectsMetaFilterOptions(@Param() { entity }: ProjectsMetaParamsDto) {
+    const processor = this.entitiesService.createEntityProcessor(entity);
+    return buildJsonApi(ProjectMetaFilterOptionsDto).addData(entity, await processor.getProjectsMetaFilterOptions());
   }
 
   @Get(":entity/fuzzySearch")

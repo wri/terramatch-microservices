@@ -21,7 +21,7 @@ import {
   TreeSpecies,
   User
 } from "@terramatch-microservices/database/entities";
-import { difference, Dictionary, groupBy, mapKeys, sumBy } from "lodash";
+import { difference, Dictionary, groupBy, mapKeys, sumBy, uniq } from "lodash";
 import { Attributes, col, CreationAttributes, fn, Op, Sequelize, WhereOptions } from "sequelize";
 import { ANRDto, ProjectApplicationDto, ProjectFullDto, ProjectLightDto, ProjectMedia } from "../dto/project.dto";
 import { EntityQueryDto } from "../dto/entity-query.dto";
@@ -70,6 +70,7 @@ import {
   PLANTING_STATUS_NOT_AVAILABLE,
   PlantingStatusFilter,
   ProjectMetaDto,
+  ProjectMetaFilterOptionsDto,
   ProjectsMetaQueryDto
 } from "../dto/project-meta.dto";
 import { SiteProcessor } from "./site.processor";
@@ -724,6 +725,24 @@ export class ProjectProcessor extends EntityProcessor<
       pageNumber: query.page?.number ?? 1,
       total,
       ids: projects.map(({ uuid }) => uuid)
+    });
+  }
+
+  /** The programmes and countries of the projects the My Projects index can list, in one grouped query. */
+  async getProjectsMetaFilterOptions() {
+    // Without a scope the index relies on authorizing the listed projects, so nothing is offered here.
+    if (this.metaPermissionScope().length === 0) {
+      return new ProjectMetaFilterOptionsDto({ frameworkKeys: [], countries: [] });
+    }
+
+    const combinations = await Project.findAll({
+      attributes: ["frameworkKey", "level0Project"],
+      where: this.projectsMetaWhere({}),
+      group: ["Project.framework_key", "Project.level_0_project"]
+    });
+    return new ProjectMetaFilterOptionsDto({
+      frameworkKeys: uniq(combinations.map(({ frameworkKey }) => frameworkKey).filter(isNotNull)).sort(),
+      countries: uniq(combinations.flatMap(({ level0Project }) => level0Project ?? [])).sort()
     });
   }
 

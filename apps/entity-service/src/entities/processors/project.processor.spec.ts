@@ -1019,8 +1019,8 @@ describe("ProjectProcessor", () => {
       return project;
     };
 
-    const getIndex = async (query: ProjectsMetaQueryDto = {}) => {
-      mockContextForUser(user, "projects-manage");
+    const getIndex = async (query: ProjectsMetaQueryDto = {}, permissions = ["projects-manage"]) => {
+      mockContextForUser(user, ...permissions);
       const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
       await processor.addProjectsMetaIndex(document, query);
       const result = document.serialize();
@@ -1217,6 +1217,20 @@ describe("ProjectProcessor", () => {
       expect(ids).toEqual([mine.uuid]);
       expect(index).toMatchObject({ total: 1 });
       expect((await getIndex({ organisationUuid: "missing" })).ids).toEqual([]);
+    });
+
+    it("includes the projects of the user's own organisation when filtering by it", async () => {
+      const organisation = await OrganisationFactory.create();
+      await user.update({ organisationId: organisation.id });
+      const notAdded = await ProjectFactory.create({ organisationId: organisation.id });
+      const otherOrganisation = await OrganisationFactory.create();
+      const added = await createProject({ organisationId: otherOrganisation.id });
+      await ProjectFactory.create({ organisationId: otherOrganisation.id });
+
+      expect((await getIndex({ organisationUuid: organisation.uuid }, ["manage-own"])).ids).toEqual([notAdded.uuid]);
+      // Other organisations and the unfiltered index stay limited to the projects the user was added to.
+      expect((await getIndex({ organisationUuid: otherOrganisation.uuid }, ["manage-own"])).ids).toEqual([added.uuid]);
+      expect((await getIndex({}, ["manage-own"])).ids).toEqual([added.uuid]);
     });
 
     it("rejects users that can't read projects", async () => {

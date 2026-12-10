@@ -116,7 +116,7 @@ describe("AnrPlotGeometryPolicy", () => {
       await expectCannot(service, "delete", anrPlotGeometry);
     });
 
-    it("allows managing anr plot geometries for managed projects with projects-manage", async () => {
+    it("allows only reading anr plot geometries for managed projects with projects-manage", async () => {
       const user = await UserFactory.create();
       const project = await ProjectFactory.create();
       await ProjectUserFactory.create({ userId: user.id, projectId: project.id, isManaging: true });
@@ -127,10 +127,13 @@ describe("AnrPlotGeometryPolicy", () => {
       const anrPlotGeometry = new AnrPlotGeometry();
       anrPlotGeometry.sitePolygonId = sitePolygon.id;
 
-      await expectCan(service, "manage", anrPlotGeometry);
+      await expectCan(service, "read", anrPlotGeometry);
+      await expectCannot(service, "create", anrPlotGeometry);
+      await expectCannot(service, "update", anrPlotGeometry);
+      await expectCannot(service, "delete", anrPlotGeometry);
     });
 
-    it("disallows managing anr plot geometries for non-managed projects with projects-manage", async () => {
+    it("disallows reading anr plot geometries for non-managed projects with projects-manage", async () => {
       const user = await UserFactory.create();
       const project = await ProjectFactory.create();
       await ProjectUserFactory.create({ userId: user.id, projectId: project.id, isManaging: false });
@@ -141,7 +144,7 @@ describe("AnrPlotGeometryPolicy", () => {
       const anrPlotGeometry = new AnrPlotGeometry();
       anrPlotGeometry.sitePolygonId = sitePolygon.id;
 
-      await expectCannot(service, "manage", anrPlotGeometry);
+      await expectCannot(service, "read", anrPlotGeometry);
     });
   });
 

@@ -322,6 +322,21 @@ describe("AnrPlotGeometryController", () => {
   });
 
   describe("upsertPlotGeometry", () => {
+    beforeEach(() => {
+      anrPlotGeometryService.getPlot.mockResolvedValue(null);
+    });
+
+    it("should authorize update against the existing plot when replacing", async () => {
+      anrPlotGeometryService.getPlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+      const file = createMockFile();
+
+      await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow(UnauthorizedException);
+      expect(anrPlotGeometryService.getPlot).toHaveBeenCalledWith(mockSitePolygon.id, ["id", "sitePolygonId"]);
+      expect(policyService.authorize).toHaveBeenCalledWith("update", mockPlot);
+      expect(geometryFileProcessingService.parseGeometryFile).not.toHaveBeenCalled();
+    });
+
     it("should throw UnauthorizedException when policy does not authorize", async () => {
       policyService.authorize.mockRejectedValue(new UnauthorizedException());
       const file = createMockFile();

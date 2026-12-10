@@ -1,11 +1,9 @@
-import { AnrPlotGeometry, ProjectUser, Site, SitePolygon, User } from "@terramatch-microservices/database/entities";
+import { AnrPlotGeometry, ProjectUser, Site, SitePolygon } from "@terramatch-microservices/database/entities";
 import { UserPermissionsPolicy } from "./user-permissions.policy";
 import { Op } from "sequelize";
 
 export class AnrPlotGeometryPolicy extends UserPermissionsPolicy {
   async addRules() {
-    const user = await this.getUser();
-
     if (this.permissions.includes("polygons-manage")) {
       this.builder.can(["read", "create", "update", "delete"], AnrPlotGeometry);
     }
@@ -28,16 +26,21 @@ export class AnrPlotGeometryPolicy extends UserPermissionsPolicy {
         });
         const sitePolygonIds = sitePolygons.map(sitePolygon => sitePolygon.id);
         if (sitePolygonIds.length > 0) {
-          this.builder.can(["read", "manage", "delete"], AnrPlotGeometry, {
+          this.builder.can("manage", AnrPlotGeometry, {
             sitePolygonId: { $in: sitePolygonIds }
           });
         }
       }
     }
 
-    if (this.permissions.includes("manage-own")) {
+    const projectIds = this.permissions.includes("manage-own")
+      ? ProjectUser.userProjectsSubquery(this.userId)
+      : this.permissions.includes("projects-manage")
+        ? ProjectUser.projectsManageSubquery(this.userId)
+        : null;
+    if (projectIds != null) {
       const sites = await Site.findAll({
-        where: { projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.userId) } },
+        where: { projectId: { [Op.in]: projectIds } },
         attributes: ["uuid"]
       });
       const siteUuids = sites.map(site => site.uuid);
@@ -52,43 +55,5 @@ export class AnrPlotGeometryPolicy extends UserPermissionsPolicy {
         }
       }
     }
-
-    if (this.permissions.includes("projects-manage")) {
-      if (user != null) {
-        const projectIds = (user.projects ?? [])
-          .filter(({ ProjectUser }) => ProjectUser.isManaging)
-          .map(({ id }) => id);
-        if (projectIds.length > 0) {
-          const sites = await Site.findAll({
-            where: { projectId: { [Op.in]: projectIds } },
-            attributes: ["uuid"]
-          });
-          const siteUuids = sites.map(site => site.uuid);
-          if (siteUuids.length > 0) {
-            const sitePolygons = await SitePolygon.findAll({
-              where: { siteUuid: { [Op.in]: siteUuids } },
-              attributes: ["id"]
-            });
-            const sitePolygonIds = sitePolygons.map(sitePolygon => sitePolygon.id);
-            if (sitePolygonIds.length > 0) {
-              this.builder.can(["read", "manage", "delete"], AnrPlotGeometry, {
-                sitePolygonId: { $in: sitePolygonIds }
-              });
-            }
-          }
-        }
-      }
-    }
-  }
-
-  protected _user?: User | null;
-  protected async getUser() {
-    if (this._user != null) return this._user;
-
-    return (this._user = await User.findOne({
-      where: { id: this.userId },
-      attributes: ["organisationId"],
-      include: [{ association: "projects", attributes: ["id"] }]
-    }));
   }
 }

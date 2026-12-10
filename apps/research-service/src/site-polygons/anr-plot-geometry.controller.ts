@@ -154,7 +154,7 @@ export class AnrPlotGeometryController {
       atomically. Supported formats: GeoJSON (.geojson), KML (.kml), Shapefile (.zip).
       Feature properties must use camelCase only: plotId, areaM2, and optionally select
       (snake_case or other keys are rejected).
-      Admins and managing project managers only.`
+      Admin only.`
   })
   @UseInterceptors(FileInterceptor("file"))
   @JsonApiResponse(AnrPlotGeometryDto)
@@ -169,8 +169,15 @@ export class AnrPlotGeometryController {
   ) {
     const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
 
-    const plotToCreate = AnrPlotGeometry.build({ sitePolygonId: sitePolygon.id, geojson: {} });
-    await this.policyService.authorize("create", plotToCreate);
+    const existingPlot = await this.anrPlotGeometryService.getPlot(sitePolygon.id, ["id", "sitePolygonId"]);
+    if (existingPlot != null) {
+      await this.policyService.authorize("update", existingPlot);
+    } else {
+      await this.policyService.authorize(
+        "create",
+        AnrPlotGeometry.build({ sitePolygonId: sitePolygon.id, geojson: {} })
+      );
+    }
 
     const featureCollection = await this.geometryFileProcessingService.parseGeometryFile(file);
 
@@ -189,7 +196,7 @@ export class AnrPlotGeometryController {
     operationId: "deleteAnrPlotGeometry",
     summary: "Delete ANR monitoring plot grid for a site polygon",
     description: `Soft-deletes the active ANR plot grid for the specified site polygon.
-      The record is retained in history (deletedAt is set). Admins and managing project managers only.`
+      The record is retained in history (deletedAt is set). Admin only.`
   })
   @JsonApiDeletedResponse([getDtoType(AnrPlotGeometryDto)], {
     description: "ANR plot geometry was soft-deleted"

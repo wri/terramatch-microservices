@@ -48,9 +48,7 @@ export class AnrPlotGeometryPolicy extends UserPermissionsPolicy {
         });
         const sitePolygonIds = sitePolygons.map(sitePolygon => sitePolygon.id);
         if (sitePolygonIds.length > 0) {
-          this.builder.can(["read", "manage", "delete"], AnrPlotGeometry, {
-            sitePolygonId: { $in: sitePolygonIds }
-          });
+          this.builder.can("read", AnrPlotGeometry, { sitePolygonId: { $in: sitePolygonIds } });
         }
       }
     }

@@ -67,7 +67,22 @@ describe("AnrPlotGeometryPolicy", () => {
       await expectCan(service, "manage", anrPlotGeometry);
     });
 
-    it("allows managing anr plot geometries for own projects with manage-own", async () => {
+    it("disallows managing anr plot geometries outside the user's frameworks", async () => {
+      const site = await SiteFactory.create({ frameworkKey: "ppc" });
+      await SitePolygonFactory.create({ siteUuid: site.uuid });
+      const otherSite = await SiteFactory.create({ frameworkKey: "hbf" });
+      const otherSitePolygon = await SitePolygonFactory.create({ siteUuid: otherSite.uuid });
+
+      mockUserContext({ userId: 123, permissions: ["framework-ppc"] });
+      const anrPlotGeometry = new AnrPlotGeometry();
+      anrPlotGeometry.sitePolygonId = otherSitePolygon.id;
+
+      await expectCannot(service, "read", anrPlotGeometry);
+      await expectCannot(service, "create", anrPlotGeometry);
+      await expectCannot(service, "delete", anrPlotGeometry);
+    });
+
+    it("allows only reading anr plot geometries for own projects with manage-own", async () => {
       const user = await UserFactory.create();
       const project = await ProjectFactory.create();
       await ProjectUserFactory.create({ userId: user.id, projectId: project.id });
@@ -78,7 +93,27 @@ describe("AnrPlotGeometryPolicy", () => {
       const anrPlotGeometry = new AnrPlotGeometry();
       anrPlotGeometry.sitePolygonId = sitePolygon.id;
 
-      await expectCan(service, "manage", anrPlotGeometry);
+      await expectCan(service, "read", anrPlotGeometry);
+      await expectCannot(service, "create", anrPlotGeometry);
+      await expectCannot(service, "update", anrPlotGeometry);
+      await expectCannot(service, "delete", anrPlotGeometry);
+    });
+
+    it("disallows reading anr plot geometries outside own projects with manage-own", async () => {
+      const user = await UserFactory.create();
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: user.id, projectId: project.id });
+      const site = await SiteFactory.create({ projectId: project.id });
+      await SitePolygonFactory.create({ siteUuid: site.uuid });
+      const otherSite = await SiteFactory.create();
+      const otherSitePolygon = await SitePolygonFactory.create({ siteUuid: otherSite.uuid });
+
+      mockContextForUser(user, "manage-own");
+      const anrPlotGeometry = new AnrPlotGeometry();
+      anrPlotGeometry.sitePolygonId = otherSitePolygon.id;
+
+      await expectCannot(service, "read", anrPlotGeometry);
+      await expectCannot(service, "delete", anrPlotGeometry);
     });
 
     it("allows managing anr plot geometries for managed projects with projects-manage", async () => {

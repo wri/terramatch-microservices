@@ -122,6 +122,7 @@ export class FinancialReportProcessor extends ReportProcessor<
     }
     organisationIds.push(...monitoredOrganisationIds(user));
     if (organisationIds.length === 0) return undefined;
+    if (user?.organisationId != null) organisationIds.push(user.organisationId);
     return { organisationId: { [Op.in]: organisationIds } };
   }
 
@@ -173,6 +174,11 @@ export class FinancialReportProcessor extends ReportProcessor<
         organisationIds.push(user.organisationId as number);
       }
       organisationIds.push(...monitoredOrganisationIds(user));
+      // Organisation members can always read their own organisation's financial reports, even when they are on
+      // none of its projects.
+      if (organisationIds.length > 0 && user?.organisationId != null) {
+        organisationIds.push(user.organisationId);
+      }
       if (organisationIds.length > 0) {
         builder.where({ organisationId: { [Op.in]: organisationIds } });
       }

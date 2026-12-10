@@ -746,11 +746,24 @@ export class ProjectProcessor extends EntityProcessor<
     });
   }
 
+  /**
+   * Organisation members may read every project of their own organisation (see ProjectPolicy), so an
+   * organisation's metrics include the projects they haven't been added to.
+   */
+  private withOwnOrganisationProjects(scope: WhereOptions[]): WhereOptions[] {
+    if (scope.length === 0 || this.entitiesService.permissions?.includes("manage-own") !== true) return scope;
+
+    const userId = this.entitiesService.userId as number;
+    const ownOrganisationId = Subquery.select(User, "organisationId").eq("id", userId).literal;
+    return [{ [Op.or]: [...scope, { organisationId: { [Op.in]: ownOrganisationId } }] }];
+  }
+
   private projectsMetaWhere(query: ProjectsMetaQueryDto): WhereOptions {
     // The meta scope is written for the models that belong to a project.
-    const clauses: WhereOptions[] = this.metaPermissionScope().map(scope =>
+    const scope: WhereOptions[] = this.metaPermissionScope().map(scope =>
       mapKeys(scope as Dictionary<unknown>, (_, key) => (key === "projectId" ? "id" : key))
     );
+    const clauses = query.organisationUuid == null ? scope : this.withOwnOrganisationProjects(scope);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({ [Op.or]: [{ name: { [Op.like]: pattern } }, { "$organisation.name$": { [Op.like]: pattern } }] });

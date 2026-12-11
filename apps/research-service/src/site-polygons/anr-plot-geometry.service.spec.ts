@@ -196,6 +196,17 @@ describe("AnrPlotGeometryService", () => {
       expect(result).toEqual(mockPlot);
     });
 
+    it("should only load the requested attributes", async () => {
+      (AnrPlotGeometry.findOne as jest.Mock).mockResolvedValue(mockPlot as AnrPlotGeometry);
+
+      await service.getPlot(sitePolygonId, ["id", "sitePolygonId"]);
+
+      expect(AnrPlotGeometry.findOne).toHaveBeenCalledWith({
+        where: { sitePolygonId },
+        attributes: ["id", "sitePolygonId"]
+      });
+    });
+
     it("should return null when no plot exists for site polygon", async () => {
       (AnrPlotGeometry.findOne as jest.Mock).mockResolvedValue(null);
 

@@ -726,10 +726,13 @@ describe("SitePolygonVersioningService", () => {
         });
       });
 
-      it("should not copy ANR plots when the geometry changed", async () => {
+      it("should copy ANR plots to the new version when the geometry changed", async () => {
+        const geojson = { type: "FeatureCollection", features: [] };
         jest.spyOn(SitePolygon, "bulkCreate").mockResolvedValue([{ id: 20, uuid: "new-uuid" } as SitePolygon]);
-        const findAllSpy = jest.spyOn(AnrPlotGeometry, "findAll");
-        const bulkCreateSpy = jest.spyOn(AnrPlotGeometry, "bulkCreate");
+        const findAllSpy = jest
+          .spyOn(AnrPlotGeometry, "findAll")
+          .mockResolvedValue([{ sitePolygonId: 10, geojson, plotCount: 3, createdBy: 7 } as AnrPlotGeometry]);
+        const bulkCreateSpy = jest.spyOn(AnrPlotGeometry, "bulkCreate").mockResolvedValue([]);
 
         await service.createVersions(
           [
@@ -745,8 +748,42 @@ describe("SitePolygonVersioningService", () => {
           mockTransaction
         );
 
-        expect(findAllSpy).not.toHaveBeenCalled();
-        expect(bulkCreateSpy).not.toHaveBeenCalled();
+        expect(findAllSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { sitePolygonId: { [Op.in]: [10] } }, transaction: mockTransaction })
+        );
+        expect(bulkCreateSpy).toHaveBeenCalledWith([{ sitePolygonId: 20, geojson, plotCount: 3, createdBy: 7 }], {
+          transaction: mockTransaction
+        });
+      });
+
+      it("should copy ANR plots when one save changes both attributes and geometry", async () => {
+        const geojson = { type: "FeatureCollection", features: [] };
+        jest.spyOn(SitePolygon, "bulkCreate").mockResolvedValue([{ id: 20, uuid: "new-uuid" } as SitePolygon]);
+        const findAllSpy = jest
+          .spyOn(AnrPlotGeometry, "findAll")
+          .mockResolvedValue([{ sitePolygonId: 10, geojson, plotCount: 3, createdBy: 7 } as AnrPlotGeometry]);
+        const bulkCreateSpy = jest.spyOn(AnrPlotGeometry, "bulkCreate").mockResolvedValue([]);
+
+        await service.createVersions(
+          [
+            {
+              basePolygon: buildBasePolygon(10, "base-uuid"),
+              attributeChanges: { polyName: "Renamed", practice: ["tree-planting"] },
+              newPolygonGeometryUuid: "new-geometry-uuid",
+              userId: 1,
+              changeReason: "Attributes and geometry",
+              userFullName: "User One"
+            }
+          ],
+          mockTransaction
+        );
+
+        expect(findAllSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { sitePolygonId: { [Op.in]: [10] } }, transaction: mockTransaction })
+        );
+        expect(bulkCreateSpy).toHaveBeenCalledWith([{ sitePolygonId: 20, geojson, plotCount: 3, createdBy: 7 }], {
+          transaction: mockTransaction
+        });
       });
     });
   });

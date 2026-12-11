@@ -106,7 +106,11 @@ export class FormDataService {
       .findOne({ attributes: ["uuid", "content", "feedback", "feedbackFields"] });
     const hasURFeedback = currentUpdateRequest?.feedback != null || currentUpdateRequest?.feedbackFields != null;
     const { feedback, feedbackFields } = hasURFeedback ? currentUpdateRequest : entity;
-    const answers = currentUpdateRequest?.content ?? (await this.getAnswers(form, { [entityType]: entity }));
+    const answers =
+      currentUpdateRequest == null
+        ? await this.getAnswers(form, { [entityType]: entity })
+        : (await this.getUpdateRequestAnswers(form, { [entityType]: entity }, currentUpdateRequest))
+            .updateRequestAnswers;
     return populateDto(new FormDataDto(), {
       entityType,
       entityUuid: entity.uuid,
@@ -241,6 +245,16 @@ export class FormDataService {
     const questions = await FormQuestion.forForm(form.uuid).findAll();
     const collector = new LinkedAnswerCollector(this.mediaService);
     return await collector.getAnswers(answersModel?.answers ?? {}, questions, models);
+  }
+
+  /**
+   * Update request content only holds the questions its form had when it was last saved. Questions added
+   * to the form afterwards fall back to the entity's answers, so they are neither shown empty nor cleared
+   * when the update request is approved.
+   */
+  async getUpdateRequestAnswers(form: Form, models: FormModels, updateRequest: UpdateRequest) {
+    const entityAnswers = await this.getAnswers(form, models);
+    return { entityAnswers, updateRequestAnswers: { ...entityAnswers, ...(updateRequest.content ?? {}) } };
   }
 
   private async getFormTitle(form: Form) {

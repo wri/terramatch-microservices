@@ -1,6 +1,6 @@
 import { Response } from "express";
 import { ProjectReport } from "@terramatch-microservices/database/entities/project-report.entity";
-import { ExportAllOptions, ReportProcessor, FuzzySearchMatch } from "./entity-processor";
+import { ExportAllOptions, ReportProcessor, FuzzySearchMatch, matchingFuzzyNames } from "./entity-processor";
 import { ProjectReportFullDto, ProjectReportLightDto, ProjectReportMedia } from "../dto/project-report.dto";
 import { EntityQueryDto, SideloadType } from "../dto/entity-query.dto";
 import { Includeable, Op, WhereOptions } from "sequelize";
@@ -33,7 +33,7 @@ import { Subquery } from "@terramatch-microservices/database/util/subquery.build
 import { Archiver } from "archiver";
 import { isoForFilename, normalizedFileName, timestampFileName } from "@terramatch-microservices/common/util/fileNames";
 import { ServerResponse } from "node:http";
-import { FuzzySearchQueryBuilder } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 
 const SUPPORTED_ASSOCIATIONS: ProcessableAssociation[] = ["trackings", "seedings", "treeSpecies"];
 
@@ -106,17 +106,44 @@ export class ProjectReportProcessor extends ReportProcessor<
   ProjectReportFullDto,
   ReportUpdateAttributes
 > {
-  async fuzzySearchMatches(search: string): Promise<FuzzySearchMatch[]> {
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
     const accessWhere = this.fuzzySearchAccessWhere();
     if (accessWhere == null) return [];
 
-    const builder = new FuzzySearchQueryBuilder(ProjectReport, "title")
-      .matchAnywhere()
-      .attributes(["uuid", "title"])
-      .where(accessWhere);
-
-    const records = await builder.execute(search);
-    return records.map(record => ({ uuid: record.uuid, name: record.title }));
+    // Matches the same fields as the index search: the report's title, its project and the project's organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const reports = await ProjectReport.findAll({
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { title: { [Op.like]: term } },
+              { "$project.name$": { [Op.like]: term } },
+              { "$project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      attributes: ["uuid", "title"],
+      include: [
+        {
+          association: "project",
+          attributes: ["uuid", "name"],
+          include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+        }
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [
+        { uuid: report.uuid, name: report.title },
+        report.project,
+        report.project?.organisation
+      ])
+    );
   }
 
   /** Limits a fuzzy search to the project reports the current user may read, based on their permissions. */

@@ -1,6 +1,12 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
+import {
+  NEEDS_ACTION_UPDATE_REQUEST_STATUSES,
+  NeedsActionUpdateRequestStatus,
+  REPORT_NEEDS_ACTION_FILTER_STATUSES,
+  ReportNeedsActionFilterStatus
+} from "../report-filters";
 
 export class ReportingPeriodDto {
   @ApiProperty({ example: 2025 })
@@ -27,4 +33,25 @@ export class ReportCountsDto {
       "filters (dueDateFrom, dueDateTo, dueMonth, dueYear) are not applied to this list."
   })
   reportingPeriods: ReportingPeriodDto[];
+
+  @ApiProperty({
+    nullable: true,
+    isArray: true,
+    enum: REPORT_NEEDS_ACTION_FILTER_STATUSES,
+    description:
+      "Only with needsAction: the statuses to select to show every needs action group that has at least one report, " +
+      "regardless of the requested statuses. Approved stands for approved reports with an information required " +
+      "change request. Null without needsAction."
+  })
+  needsActionStatuses: ReportNeedsActionFilterStatus[] | null;
+
+  @ApiProperty({
+    nullable: true,
+    isArray: true,
+    enum: NEEDS_ACTION_UPDATE_REQUEST_STATUSES,
+    description:
+      "Only with needsAction: the update request statuses to select along with needsActionStatuses. Information " +
+      "required if an approved report has an information required change request. Null without needsAction."
+  })
+  needsActionUpdateRequestStatuses: NeedsActionUpdateRequestStatus[] | null;
 }

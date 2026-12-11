@@ -172,6 +172,22 @@ describe("FinancialReportProcessor", () => {
       await expectFinancialReports(reports1, {});
     });
 
+    it("should include the member's own organisation when they monitor another organisation's project", async () => {
+      const monitoredOrganisation = await OrganisationFactory.create();
+      const ownOrganisation = await OrganisationFactory.create();
+      const monitoredReports = await FinancialReportFactory.org(monitoredOrganisation).createMany(2);
+      const ownReports = await FinancialReportFactory.org(ownOrganisation).createMany(2);
+      await FinancialReportFactory.org().createMany(2);
+
+      jest.spyOn(User, "findOne").mockResolvedValue({
+        organisationId: ownOrganisation.id,
+        roles: ["project-developer"],
+        projects: [{ organisationId: monitoredOrganisation.id, ProjectUser: { isManaging: false } }]
+      } as User);
+
+      await expectFinancialReports([...monitoredReports, ...ownReports], {});
+    });
+
     it("should restrict project managers to their organisation", async () => {
       const organisation1 = await OrganisationFactory.create();
       const organisation2 = await OrganisationFactory.create();
@@ -414,6 +430,42 @@ describe("FinancialReportProcessor", () => {
         uuids: ["00000000-0000-4000-8000-000000000000"]
       });
       expect(exportSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("suggests the report and organisation names containing the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Nebula Org" });
+      await FinancialReportFactory.org(organisation).create({ title: "Nebula Report" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("nebula report")).toEqual(["Nebula Report"]);
+      expect(await names("nebula org")).toEqual(["Nebula Org"]);
+    });
+
+    it("matches no financial report for a project scope, as they belong to organisations", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Nebula Org" });
+      await FinancialReportFactory.org(organisation).create({ title: "Nebula Report" });
+
+      expect(await processor.fuzzySearchMatches("nebula", "7d1a2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b")).toEqual([]);
+    });
+
+    it("suggests the member's own organisation when they monitor another organisation's project", async () => {
+      const monitoredOrganisation = await OrganisationFactory.create({ name: "Nebula Monitored" });
+      const ownOrganisation = await OrganisationFactory.create({ name: "Nebula Own" });
+      const otherOrganisation = await OrganisationFactory.create({ name: "Nebula Other" });
+      await FinancialReportFactory.org(monitoredOrganisation).create({ title: "Monitored Report" });
+      await FinancialReportFactory.org(ownOrganisation).create({ title: "Own Report" });
+      await FinancialReportFactory.org(otherOrganisation).create({ title: "Other Report" });
+
+      jest.spyOn(User, "findOne").mockResolvedValue({
+        organisationId: ownOrganisation.id,
+        roles: ["project-developer"],
+        projects: [{ organisationId: monitoredOrganisation.id, ProjectUser: { isManaging: false } }]
+      } as User);
+
+      const names = (await processor.fuzzySearchMatches("nebula")).map(({ name }) => name);
+      expect(names).toEqual(["Nebula Own", "Nebula Monitored"]);
     });
   });
 });

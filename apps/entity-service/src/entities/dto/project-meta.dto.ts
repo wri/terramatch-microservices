@@ -12,7 +12,7 @@ const PLANTING_STATUS_FILTERS = [...PLANTING_STATUSES, PLANTING_STATUS_NOT_AVAIL
 export type PlantingStatusFilter = (typeof PLANTING_STATUS_FILTERS)[number];
 
 export class ProjectsMetaQueryDto extends IntersectionType(NumberPage) {
-  @ApiProperty({ required: false, description: "Matches project names" })
+  @ApiProperty({ required: false, description: "Matches project or organisation names" })
   @IsOptional()
   @IsString()
   search?: string;
@@ -88,10 +88,10 @@ export class ProjectMetaDto {
   @ApiProperty({ nullable: true, type: String, isArray: true, description: "Level 0 country codes" })
   level0Project: string[] | null;
 
-  @ApiProperty({ description: "Number of approved sites" })
+  @ApiProperty({ description: "Number of sites in any status" })
   totalSites: number;
 
-  @ApiProperty({ description: "Number of approved nurseries" })
+  @ApiProperty({ description: "Number of nurseries in any status" })
   totalNurseries: number;
 
   @ApiProperty({ description: "Number of project reports in any status" })
@@ -123,4 +123,18 @@ export class ProjectMetaDto {
 
   @ApiProperty({ nullable: true, type: Number })
   jobsCreatedGoal: number | null;
+}
+
+/** The programmes and countries of the projects the My Projects index can list, for its filters. */
+@JsonApiDto({ type: "projectMetaFilterOptions" })
+export class ProjectMetaFilterOptionsDto {
+  constructor(data: ProjectMetaFilterOptionsDto) {
+    populateDto<ProjectMetaFilterOptionsDto>(this, data);
+  }
+
+  @ApiProperty({ isArray: true, type: String, description: "Framework keys of the projects, sorted" })
+  frameworkKeys: string[];
+
+  @ApiProperty({ isArray: true, type: String, description: "Level 0 country codes of the projects, sorted" })
+  countries: string[];
 }

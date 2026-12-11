@@ -5,13 +5,14 @@ import {
   Media,
   User
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor } from "./entity-processor";
+import { ExportAllOptions, FuzzySearchMatch, matchingFuzzyNames, ReportProcessor } from "./entity-processor";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { BadRequestException, InternalServerErrorException, NotFoundException } from "@nestjs/common";
 import { FinancialReportFullDto, FinancialReportLightDto } from "../dto/financial-report.dto";
 import { FundingTypeDto } from "@terramatch-microservices/common/dto/funding-type.dto";
 import { FinancialIndicatorDto } from "@terramatch-microservices/common/dto/financial-indicator.dto";
-import { Op } from "sequelize";
+import { col, fn, Op, WhereOptions } from "sequelize";
 import { ReportUpdateAttributes } from "../dto/entity-update.dto";
 import { Dictionary } from "lodash";
 import { PaginatedQueryBuilder } from "@terramatch-microservices/common/util/paginated-query.builder";
@@ -63,6 +64,68 @@ export class FinancialReportProcessor extends ReportProcessor<
   readonly LIGHT_DTO = FinancialReportLightDto;
   readonly FULL_DTO = FinancialReportFullDto;
 
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    // Financial reports belong to an organisation, not a project, so a project scope matches none.
+    if (projectUuid != null) return [];
+
+    const access = await this.fuzzySearchAccessWhere();
+    // Matches the same fields as the index search: the report's title and its organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const reports = await FinancialReport.findAll({
+      where: {
+        [Op.and]: [
+          ...(access == null ? [] : [access]),
+          {
+            [Op.or]: [{ title: { [Op.like]: term } }, { "$organisation.name$": { [Op.like]: term } }]
+          }
+        ]
+      },
+      attributes: ["uuid", "title"],
+      include: [{ association: "organisation", attributes: ["uuid", "name"] }],
+      order: [
+        [fn("length", col("FinancialReport.title")), "ASC"],
+        [col("FinancialReport.title"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [{ uuid: report.uuid, name: report.title }, report.organisation])
+    );
+  }
+
+  /** Limits a fuzzy search to the organisations the current user may read, the same rules the index uses. */
+  private async fuzzySearchAccessWhere(): Promise<WhereOptions<FinancialReport> | undefined> {
+    const userId = this.entitiesService.userId;
+    if (userId == null) return undefined;
+    const permissions = this.entitiesService.permissions;
+    const user = await User.findOne({
+      where: { id: userId },
+      attributes: ["organisationId", "roles"],
+      include: [
+        {
+          association: "projects",
+          attributes: ["organisationId"],
+          through: { attributes: ["isManaging"] }
+        }
+      ]
+    });
+
+    const organisationIds: number[] = [];
+    if (permissions?.includes("projects-manage")) {
+      for (const { organisationId } of user?.projects ?? []) {
+        if (organisationId != null) organisationIds.push(organisationId);
+      }
+    }
+    if (user?.roles.includes("project-manager") === true && user.organisationId != null) {
+      organisationIds.push(user.organisationId as number);
+    }
+    organisationIds.push(...monitoredOrganisationIds(user));
+    if (organisationIds.length === 0) return undefined;
+    if (user?.organisationId != null) organisationIds.push(user.organisationId);
+    return { organisationId: { [Op.in]: organisationIds } };
+  }
+
   async findOne(uuid: string) {
     return await FinancialReport.findOne({
       where: { uuid },
@@ -111,6 +174,11 @@ export class FinancialReportProcessor extends ReportProcessor<
         organisationIds.push(user.organisationId as number);
       }
       organisationIds.push(...monitoredOrganisationIds(user));
+      // Organisation members can always read their own organisation's financial reports, even when they are on
+      // none of its projects.
+      if (organisationIds.length > 0 && user?.organisationId != null) {
+        organisationIds.push(user.organisationId);
+      }
       if (organisationIds.length > 0) {
         builder.where({ organisationId: { [Op.in]: organisationIds } });
       }

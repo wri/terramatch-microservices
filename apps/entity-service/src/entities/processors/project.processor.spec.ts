@@ -985,6 +985,14 @@ describe("ProjectProcessor", () => {
       const { data, attributes } = await getIndex({ needsAction: true });
       expect(data.map(({ id }) => id)).toEqual([alpha.uuid]);
       expect(attributes[0]).toMatchObject({ sitesTotal: 3, sitesMatching: 2, sitesRequiringAttention: 2 });
+
+      // The approved sites with an information required change request are their own group.
+      const updateInfoRequired = await getIndex({
+        needsAction: true,
+        status: ["approved"],
+        updateRequestStatus: ["information-required"]
+      });
+      expect(updateInfoRequired.attributes[0]).toMatchObject({ sitesMatching: 1 });
     });
 
     it("matches the search against the site and project names", async () => {
@@ -1011,8 +1019,8 @@ describe("ProjectProcessor", () => {
       return project;
     };
 
-    const getIndex = async (query: ProjectsMetaQueryDto = {}) => {
-      mockContextForUser(user, "projects-manage");
+    const getIndex = async (query: ProjectsMetaQueryDto = {}, permissions = ["projects-manage"]) => {
+      mockContextForUser(user, ...permissions);
       const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
       await processor.addProjectsMetaIndex(document, query);
       const result = document.serialize();
@@ -1081,8 +1089,6 @@ describe("ProjectProcessor", () => {
 
       const shared = {
         plantingStatus: "in-progress",
-        totalSites: 1,
-        totalNurseries: 2,
         totalProjectReports: 3,
         treesPlantedCount: 100,
         seedsPlantedCount: 20,
@@ -1099,6 +1105,9 @@ describe("ProjectProcessor", () => {
       });
       expect(data.map(({ id }) => id)).toEqual([...projects, empty].map(({ uuid }) => uuid));
       // Workdays are 7 on the site report, 5 on the project report and 6 self-reported before the cutoff.
+      // Unlike the full DTO, the cards count the sites and nurseries in any status.
+      for (const { attributes } of data.slice(0, 3))
+        expect(attributes).toMatchObject({ totalSites: 2, totalNurseries: 3 });
       expect(data[0].attributes).toMatchObject({ ...shared, combinedWorkdayCount: 18, totalJobsCreated: 3 });
       // HBF counts the direct workdays as jobs.
       expect(data[1].attributes).toMatchObject({ ...shared, totalJobsCreated: 5, jobsCreatedGoal: 250 });
@@ -1148,6 +1157,16 @@ describe("ProjectProcessor", () => {
       expect(single).toBeGreaterThan(0);
       for (let i = 0; i < 4; i++) await addProject();
       expect(await countQueries()).toBe(single);
+    });
+
+    it("matches the search against the project and organisation names", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Green Belt Org" });
+      const byOrganisation = await createProject({ name: "Hillside", organisationId: organisation.id });
+      const byName = await createProject({ name: "Green Valley" });
+      await createProject({ name: "Riverside" });
+
+      expect((await getIndex({ search: "Green" })).ids).toEqual([byOrganisation.uuid, byName.uuid]);
+      expect((await getIndex({ search: "Belt Org" })).ids).toEqual([byOrganisation.uuid]);
     });
 
     it("filters, paginates and only lists the user's projects", async () => {
@@ -1200,11 +1219,52 @@ describe("ProjectProcessor", () => {
       expect((await getIndex({ organisationUuid: "missing" })).ids).toEqual([]);
     });
 
+    it("includes the projects of the user's own organisation when filtering by it", async () => {
+      const organisation = await OrganisationFactory.create();
+      await user.update({ organisationId: organisation.id });
+      const notAdded = await ProjectFactory.create({ organisationId: organisation.id });
+      const otherOrganisation = await OrganisationFactory.create();
+      const added = await createProject({ organisationId: otherOrganisation.id });
+      await ProjectFactory.create({ organisationId: otherOrganisation.id });
+
+      expect((await getIndex({ organisationUuid: organisation.uuid }, ["manage-own"])).ids).toEqual([notAdded.uuid]);
+      // Other organisations and the unfiltered index stay limited to the projects the user was added to.
+      expect((await getIndex({ organisationUuid: otherOrganisation.uuid }, ["manage-own"])).ids).toEqual([added.uuid]);
+      expect((await getIndex({}, ["manage-own"])).ids).toEqual([added.uuid]);
+    });
+
     it("rejects users that can't read projects", async () => {
       await ProjectFactory.create();
       mockContextForUser(user);
       const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
       await expect(processor.addProjectsMetaIndex(document, {})).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe("getProjectsMetaFilterOptions", () => {
+    it("lists the programmes and countries of the user's projects once each", async () => {
+      const user = await UserFactory.create();
+      const projects = [
+        await ProjectFactory.create({ frameworkKey: "ppc", level0Project: ["KEN"] }),
+        await ProjectFactory.create({ frameworkKey: "ppc", level0Project: ["KEN"] }),
+        await ProjectFactory.create({ frameworkKey: "hbf", level0Project: ["GHA", "BRA"] }),
+        await ProjectFactory.create({ frameworkKey: null, level0Project: null })
+      ];
+      for (const { id } of projects)
+        await ProjectUserFactory.create({ userId: user.id, projectId: id, isManaging: true });
+      await ProjectFactory.create({ frameworkKey: "terrafund-enterprises", level0Project: ["PER"] });
+
+      mockContextForUser(user, "projects-manage");
+      expect(await processor.getProjectsMetaFilterOptions()).toEqual({
+        frameworkKeys: ["hbf", "ppc"],
+        countries: ["BRA", "GHA", "KEN"]
+      });
+    });
+
+    it("offers nothing to users without a project scope", async () => {
+      await ProjectFactory.create({ frameworkKey: "ppc", level0Project: ["KEN"] });
+      mockContextForUser(await UserFactory.create());
+      expect(await processor.getProjectsMetaFilterOptions()).toEqual({ frameworkKeys: [], countries: [] });
     });
   });
 
@@ -2043,6 +2103,16 @@ describe("ProjectProcessor", () => {
 
       const matches = await processor.fuzzySearchMatches("zephyr");
       expect(matches.map(({ name }) => name)).toEqual(["Zephyr Managed"]);
+    });
+
+    it("also returns the organisations of the user's projects whose name contains the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      await OrganisationFactory.create({ name: "Zephyr Stranger Org" });
+      await ProjectFactory.create({ frameworkKey: "hbf", name: "Forest", organisationId: organisation.id });
+      setMockedPermissions("framework-hbf");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches).toEqual([{ uuid: organisation.uuid, name: "Zephyr Org" }]);
     });
 
     it("returns nothing when no permission scopes the search", async () => {

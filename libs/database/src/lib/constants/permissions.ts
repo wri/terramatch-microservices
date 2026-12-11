@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   "framework-polygon-monitoring": "Framework Polygon Monitoring",
   "custom-forms-manage": "Manage custom forms",
   "users-manage": "Manage users",
+  "users-access-manage": "Manage user roles",
   "manage-own": "Manage own",
   "projects-read": "Read all projects",
   "polygons-manage": "Manage polygons",
@@ -39,7 +40,8 @@ export const ROLES = {
     "framework-barka-fund",
     "framework-polygon-monitoring",
     "custom-forms-manage",
-    "users-manage"
+    "users-manage",
+    "users-access-manage"
   ],
   "admin-ppc": ["framework-ppc", "users-manage"],
   "admin-terrafund": ["framework-terrafund-non-profits", "framework-terrafund-enterprises", "users-manage"],

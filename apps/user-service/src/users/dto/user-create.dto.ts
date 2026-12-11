@@ -1,6 +1,7 @@
 import { ArrayMinSize, IsArray, IsEmail, IsIn, IsNotEmpty, IsOptional } from "class-validator";
 import { ApiProperty } from "@nestjs/swagger";
 import { CreateDataDto, JsonApiBodyDto } from "@terramatch-microservices/common/util/json-api-update-dto";
+import { IsValidPassword, PASSWORD_REQUIREMENTS } from "./is-valid-password.decorator";
 
 export const SIGN_UP_ROLES = ["project-developer", "funder", "government"] as const;
 
@@ -35,8 +36,8 @@ export class UserCreateBaseBody extends JsonApiBodyDto(
 ) {}
 
 export class UserCreateAttributes extends UserCreateBaseAttributes {
-  @IsNotEmpty()
-  @ApiProperty()
+  @IsValidPassword()
+  @ApiProperty({ description: `Must contain ${PASSWORD_REQUIREMENTS}.` })
   password: string;
 
   @IsArray()

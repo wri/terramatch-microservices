@@ -23,6 +23,7 @@ import { CsvExportService } from "@terramatch-microservices/common/export/csv-ex
 import { createMock, DeepMocked } from "@golevelup/ts-jest";
 import { buildJsonApi } from "@terramatch-microservices/common/util";
 import { OrganisationFullDto } from "@terramatch-microservices/common/dto";
+import { EmbeddedMediaDto } from "@terramatch-microservices/common/dto/media.dto";
 import { Response } from "express";
 
 describe("OrganisationsService", () => {
@@ -57,6 +58,26 @@ describe("OrganisationsService", () => {
       const dto = await service.getFullDto(organisation);
       expect(dto).toMatchObject({ uuid: organisation.uuid, lightResource: false, totalProjects: 2 });
       expect((await service.getFullDto(withoutProjects)).totalProjects).toBe(0);
+    });
+
+    it("includes the organisation's logo", async () => {
+      const [organisation, withoutLogo] = await OrganisationFactory.createMany(2);
+      const logo = { uuid: "logo-uuid" } as EmbeddedMediaDto;
+      mediaService.getLatestEmbeddedMedia.mockResolvedValue(new Map([[organisation.id, logo]]));
+
+      expect((await service.getFullDto(organisation)).logo).toBe(logo);
+      expect((await service.getFullDto(withoutLogo)).logo).toBeNull();
+    });
+  });
+
+  describe("getLogos", () => {
+    it("loads the latest media in the logo collection", async () => {
+      const organisations = await OrganisationFactory.createMany(2);
+      const logos = new Map([[organisations[0].id, { uuid: "logo-uuid" } as EmbeddedMediaDto]]);
+      mediaService.getLatestEmbeddedMedia.mockResolvedValue(logos);
+
+      expect(await service.getLogos(organisations)).toBe(logos);
+      expect(mediaService.getLatestEmbeddedMedia).toHaveBeenCalledWith(organisations, "logo");
     });
   });
 

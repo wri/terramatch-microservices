@@ -87,7 +87,8 @@ describe("OrganisationsController", () => {
     controller = module.get(OrganisationsController);
 
     emailQueue.add.mockResolvedValue({} as Job);
-    organisationsService.getFullDto.mockImplementation(async org => new OrganisationFullDto(org));
+    organisationsService.getFullDto.mockImplementation(async org => new OrganisationFullDto(org, { logo: null }));
+    organisationsService.getLogos.mockResolvedValue(new Map());
   });
 
   afterEach(() => {
@@ -252,7 +253,7 @@ describe("OrganisationsController", () => {
     it("should include the organisation's project count", async () => {
       const org = await OrganisationFactory.create();
       organisationsService.findOne.mockResolvedValue(org);
-      organisationsService.getFullDto.mockResolvedValue(new OrganisationFullDto(org, { totalProjects: 3 }));
+      organisationsService.getFullDto.mockResolvedValue(new OrganisationFullDto(org, { totalProjects: 3, logo: null }));
 
       const result = serialize(await controller.show(org.uuid, {}));
 
@@ -1077,6 +1078,8 @@ describe("OrganisationsController", () => {
       expect(organisationsService.findOne).toHaveBeenCalledWith(org.uuid);
       expect(policyService.authorize).toHaveBeenCalledWith("update", org);
       expect(organisationsService.update).toHaveBeenCalledWith(org, updateAttrs);
+      // The response must be the same full DTO as the show endpoint so the client cache stays complete.
+      expect(organisationsService.getFullDto).toHaveBeenCalledWith(org);
       expect(result.data).toBeDefined();
       expect((result.data as Resource).id).toBe(org.uuid);
     });
@@ -1318,6 +1321,21 @@ describe("OrganisationsController", () => {
       const result = serialize(await controller.index({ lightResource: true }));
 
       expect(result.data).toHaveLength(2);
+    });
+
+    it.each([true, false])("includes each organisation's logo (lightResource: %s)", async lightResource => {
+      const [withLogo, withoutLogo] = await OrganisationFactory.createMany(2);
+      const logo = { uuid: "logo-uuid" } as EmbeddedMediaDto;
+      organisationsService.findMany.mockResolvedValue({ organisations: [withLogo, withoutLogo], paginationTotal: 2 });
+      organisationsService.getLogos.mockResolvedValue(new Map([[withLogo.id, logo]]));
+      policyService.authorize.mockResolvedValue(undefined);
+
+      const result = serialize(await controller.index({ lightResource }));
+
+      expect(organisationsService.getLogos).toHaveBeenCalledTimes(1);
+      const data = result.data as Resource[];
+      expect(data.find(({ id }) => id === withLogo.uuid)?.attributes).toMatchObject({ lightResource, logo });
+      expect(data.find(({ id }) => id === withoutLogo.uuid)?.attributes).toMatchObject({ logo: null });
     });
   });
 });

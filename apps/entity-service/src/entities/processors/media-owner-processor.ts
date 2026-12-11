@@ -19,6 +19,16 @@ const BASE_MODEL_ATTRIBUTES = [
   "createdBy"
 ];
 
+/** A media owner with a uuid, so its media can be addressed through the API. */
+export type AddressableMediaOwner = MediaOwnerModel & { uuid: string };
+
+// Users are the only media owners whose uuid column is nullable. A legacy user without a uuid can't be
+// addressed through the API, so treat it as not found rather than sending a null owner uuid to the client.
+const requireUuid = (model: MediaOwnerModel, description: string): AddressableMediaOwner => {
+  if (model.uuid == null) throw new NotFoundException(`Base entity has no uuid: ${description}`);
+  return model as AddressableMediaOwner;
+};
+
 export class MediaOwnerProcessor {
   constructor(
     private readonly mediaOwnerType: MediaOwnerType,
@@ -26,8 +36,8 @@ export class MediaOwnerProcessor {
     private readonly mediaOwnerModel: EntityMediaOwnerClass<MediaOwnerModel>
   ) {}
 
-  private _baseEntity: MediaOwnerModel;
-  async getBaseEntity(): Promise<MediaOwnerModel> {
+  private _baseEntity: AddressableMediaOwner;
+  async getBaseEntity(): Promise<AddressableMediaOwner> {
     if (this._baseEntity != null) return this._baseEntity;
 
     const attributes = intersection(BASE_MODEL_ATTRIBUTES, Object.keys(this.mediaOwnerModel.getAttributes()));
@@ -39,7 +49,7 @@ export class MediaOwnerProcessor {
       throw new NotFoundException(`Base entity not found: [${this.mediaOwnerModel.name}, ${this.mediaOwnerUuid}]`);
     }
 
-    return (this._baseEntity = model);
+    return (this._baseEntity = requireUuid(model, `[${this.mediaOwnerModel.name}, ${this.mediaOwnerUuid}]`));
   }
 }
 
@@ -53,5 +63,5 @@ export const getBaseEntityByLaravelTypeAndId = async (laravelType: string, media
   if (model == null) {
     throw new NotFoundException(`Base entity not found: [${mediaOwnerModel.name}, ${mediaOwnerId}]`);
   }
-  return model;
+  return requireUuid(model, `[${mediaOwnerModel.name}, ${mediaOwnerId}]`);
 };

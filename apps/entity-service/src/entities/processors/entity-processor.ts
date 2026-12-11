@@ -24,6 +24,7 @@ import { FrameworkKey } from "@terramatch-microservices/database/constants";
 import { Archiver } from "archiver";
 import { Literal } from "sequelize/types/utils";
 import { ReportsMetaQueryDto } from "../dto/report-counts-query.dto";
+import { ProjectMetaFilterOptionsDto, ProjectsMetaQueryDto } from "../dto/project-meta.dto";
 import { NurseriesMetaQueryDto, SitesMetaQueryDto } from "../dto/nurseries-meta.dto";
 
 export type Aggregate<M extends Model> = {
@@ -81,6 +82,26 @@ export type ExportAllOptions = {
   target?: Response | Archiver;
   // If undefined, the filename will be generated
   fileNamePrefix?: string;
+};
+
+export type FuzzySearchMatch = { uuid: string; name: string | null };
+
+/**
+ * Keeps the names that contain the search term, ignoring case, so a search can suggest the names of related
+ * records (project, organisation) as well as the entity's own name. Matches the index search.
+ */
+export const matchingFuzzyNames = (
+  search: string,
+  candidates: ({ uuid?: string | null; name?: string | null } | null | undefined)[]
+): FuzzySearchMatch[] => {
+  const term = search.toLowerCase();
+  return candidates
+    .filter(candidate => candidate?.uuid != null && candidate.name?.toLowerCase().includes(term) === true)
+    .map(candidate => ({ uuid: candidate?.uuid as string, name: candidate?.name ?? null }))
+    .sort((a, b) => {
+      const byLength = (a.name ?? "").length - (b.name ?? "").length;
+      return byLength !== 0 ? byLength : (a.name ?? "").localeCompare(b.name ?? "");
+    });
 };
 
 export abstract class EntityProcessor<
@@ -180,7 +201,24 @@ export abstract class EntityProcessor<
   async addSitesMetaIndex(document: DocumentBuilder, query: SitesMetaQueryDto): Promise<void> {
     throw new BadRequestException("Sites meta is not supported for this entity type");
   }
-  /* eslint-enable @typescript-eslint/no-unused-vars */
+
+  /* istanbul ignore next */
+  async addProjectsMetaIndex(document: DocumentBuilder, query: ProjectsMetaQueryDto): Promise<void> {
+    throw new BadRequestException("Projects meta is not supported for this entity type");
+  }
+
+  /* istanbul ignore next */
+  async getProjectsMetaFilterOptions(): Promise<ProjectMetaFilterOptionsDto> {
+    throw new BadRequestException("Projects meta is not supported for this entity type");
+  }
+
+  /**
+   * The entities matching a fuzzy search, limited to the ones the current user may read. Processors that support
+   * fuzzy search override this; the rest reject the search.
+   */
+  async fuzzySearchMatches(_search: string, _projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    throw new BadRequestException("Search is not supported for this entity type");
+  }
 
   async delete(model: ModelType) {
     await Action.for(model).destroy();

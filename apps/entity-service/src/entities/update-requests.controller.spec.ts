@@ -73,7 +73,10 @@ describe("UpdateRequestsController", () => {
         content: { color: "red" }
       });
       const form = await FormFactory.create({ frameworkKey: project.frameworkKey, model: Project.LARAVEL_TYPE });
-      service.getAnswers.mockResolvedValue({ color: "blue" });
+      service.getUpdateRequestAnswers.mockResolvedValue({
+        entityAnswers: { color: "blue" },
+        updateRequestAnswers: { color: "red" }
+      });
 
       const result = serialize(await controller.get({ entity: "projects", uuid: project.uuid }));
       const resource = result.data as Resource;
@@ -85,6 +88,11 @@ describe("UpdateRequestsController", () => {
         entityAnswers: { color: "blue" },
         updateRequestAnswers: { color: "red" }
       });
+      expect(service.getUpdateRequestAnswers).toHaveBeenCalledWith(
+        expect.objectContaining({ uuid: form.uuid }),
+        { projects: project },
+        expect.objectContaining({ uuid: updateRequest.uuid })
+      );
     });
   });
 
@@ -111,7 +119,10 @@ describe("UpdateRequestsController", () => {
         content: { color: "red" }
       });
       await FormFactory.create({ frameworkKey: project.frameworkKey, model: Project.LARAVEL_TYPE });
-      service.getAnswers.mockResolvedValue({ color: "blue" });
+      service.getUpdateRequestAnswers.mockResolvedValue({
+        entityAnswers: { color: "blue" },
+        updateRequestAnswers: { color: "red" }
+      });
 
       jest.spyOn(UpdateRequest, "findOne").mockResolvedValue(updateRequest);
       const updateSpy = jest.spyOn(updateRequest, "update");
@@ -130,7 +141,10 @@ describe("UpdateRequestsController", () => {
         content: { color: "red" }
       });
       await FormFactory.create({ frameworkKey: project.frameworkKey, model: Project.LARAVEL_TYPE });
-      service.getAnswers.mockResolvedValue({ color: "blue" });
+      service.getUpdateRequestAnswers.mockResolvedValue({
+        entityAnswers: { color: "blue" },
+        updateRequestAnswers: { color: "red" }
+      });
 
       jest.spyOn(UpdateRequest, "findOne").mockResolvedValue(updateRequest);
       const updateSpy = jest.spyOn(updateRequest, "update");
@@ -155,7 +169,10 @@ describe("UpdateRequestsController", () => {
         content: { color: "red" }
       });
       await FormFactory.create({ frameworkKey: project.frameworkKey, model: Project.LARAVEL_TYPE });
-      service.getAnswers.mockResolvedValue({ color: "blue" });
+      service.getUpdateRequestAnswers.mockResolvedValue({
+        entityAnswers: { color: "blue" },
+        updateRequestAnswers: { color: "red" }
+      });
 
       await expect(
         controller.update(
@@ -174,16 +191,20 @@ describe("UpdateRequestsController", () => {
       });
       const form = await FormFactory.create({ frameworkKey: project.frameworkKey, model: Project.LARAVEL_TYPE });
       await form.reload();
-      service.getAnswers.mockResolvedValue({ color: "blue" });
+      service.getUpdateRequestAnswers.mockResolvedValue({
+        entityAnswers: { color: "blue", size: "large" },
+        updateRequestAnswers: { color: "red", size: "large" }
+      });
 
       await controller.update(
         { entity: "projects", uuid: project.uuid },
         createPayload(`projects|${project.uuid}`, "approved")
       );
+      // Questions missing from the update request content keep the entity's answer instead of being cleared.
       expect(service.updateModelFromForm).toHaveBeenCalledWith(
         project,
         form,
-        expect.objectContaining({ color: "red" }),
+        { color: "red", size: "large" },
         {},
         { preserveReportStatus: true }
       );

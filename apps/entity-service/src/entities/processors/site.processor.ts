@@ -1,4 +1,11 @@
-import { Aggregate, aggregateColumns, EntityProcessor, ExportAllOptions } from "./entity-processor";
+import {
+  Aggregate,
+  aggregateColumns,
+  EntityProcessor,
+  ExportAllOptions,
+  FuzzySearchMatch,
+  matchingFuzzyNames
+} from "./entity-processor";
 import {
   Framework,
   Media,
@@ -22,14 +29,16 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { FrameworkKey } from "@terramatch-microservices/database/constants/framework";
-import { Includeable, Op, WhereOptions } from "sequelize";
+import { col, fn, Includeable, Op, WhereOptions } from "sequelize";
 import { Dictionary, groupBy, sumBy } from "lodash";
 import { EntityQueryDto } from "../dto/entity-query.dto";
+import { entityNeedsActionWhere } from "../entity-needs-action";
 import { EntityUpdateAttributes } from "../dto/entity-update.dto";
 import { PlantingStatus } from "@terramatch-microservices/database/constants/status";
 import { EntityCreateAttributes } from "../dto/entity-create.dto";
 import { DateTime } from "luxon";
 import { PaginatedQueryBuilder } from "@terramatch-microservices/common/util/paginated-query.builder";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { normalizedFileName } from "@terramatch-microservices/common/util/fileNames";
 import { Archiver } from "archiver";
 import { Response } from "express";
@@ -135,27 +144,16 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       }
     }
 
-    const permissions = this.entitiesService.permissions;
-    const frameworkPermissions =
-      permissions
-        ?.filter(name => name.startsWith("framework-"))
-        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
-    if (frameworkPermissions.length > 0) {
-      builder.where({ frameworkKey: { [Op.in]: frameworkPermissions } });
-    } else if (permissions?.includes("manage-own")) {
-      builder.where({
-        projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) }
-      });
-    } else if (permissions?.includes("projects-manage")) {
-      builder.where({
-        projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) }
-      });
-    }
+    const accessWhere = this.accessWhere();
+    if (accessWhere != null) builder.where(accessWhere);
 
     for (const term of SIMPLE_FILTERS) {
+      // With needsAction, the statuses and update request statuses select the needs action groups below instead.
+      if ((term === "status" || term === "updateRequestStatus") && query.needsAction === true) continue;
       const field = ASSOCIATION_FIELD_MAP[term as keyof typeof ASSOCIATION_FIELD_MAP] ?? term;
       if (query[term] != null) builder.where({ [field]: query[term] });
     }
+    if (query.needsAction === true) builder.where(entityNeedsActionWhere(query.status, query.updateRequestStatus));
 
     if (query.country != null) {
       builder.where({ projectId: { [Op.in]: Project.forCountry(query.country) } });
@@ -168,7 +166,8 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       builder.where({
         [Op.or]: [
           { name: { [Op.like]: `%${query.search ?? query.searchFilter}%` } },
-          { "$project.name$": { [Op.like]: `%${query.search}%` } }
+          { "$project.name$": { [Op.like]: `%${query.search}%` } },
+          { "$project.organisation.name$": { [Op.like]: `%${query.search}%` } }
         ]
       });
     }
@@ -200,6 +199,65 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     }
 
     return { models: await builder.execute(), paginationTotal: await builder.paginationTotal() };
+  }
+
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    const accessWhere = this.accessWhere();
+    if (accessWhere == null) return [];
+
+    // Matches the same fields as the index search: the site, its project and the project's organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const sites = await Site.findAll({
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { name: { [Op.like]: term } },
+              { "$project.name$": { [Op.like]: term } },
+              { "$project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      attributes: ["uuid", "name"],
+      include: [
+        {
+          association: "project",
+          attributes: ["uuid", "name"],
+          include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+        }
+      ],
+      order: [
+        [fn("length", col("Site.name")), "ASC"],
+        [col("Site.name"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      sites.flatMap(site => [site, site.project, site.project?.organisation])
+    );
+  }
+
+  /**
+   * Limits a site query to the sites the current user has access to, based on their permissions.
+   * Returns undefined if the user's access is not limited by their permissions.
+   */
+  private accessWhere(): WhereOptions<Site> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) {
+      return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    } else if (permissions?.includes("manage-own")) {
+      return { projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) } };
+    } else if (permissions?.includes("projects-manage")) {
+      return { projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) } };
+    }
   }
 
   private async getHectaresRestoredSum(siteUuids: string[]): Promise<Record<string, number>> {
@@ -255,14 +313,12 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       attributes: ["speciesableId", "amount"]
     });
 
+    const treesByReportId = groupBy(treesPlanted, "speciesableId");
     const result: Record<string, number> = {};
 
     for (const site of sites) {
-      const siteId = site.id;
-      const siteReports = reportBySiteId[siteId] ?? [];
-      const siteReportIds = siteReports.map(r => r.id);
-      const treesForSite = treesPlanted.filter(t => siteReportIds.includes(t.speciesableId));
-      result[site.uuid] = sumBy(treesForSite, "amount") ?? 0;
+      const siteReports = reportBySiteId[site.id] ?? [];
+      result[site.uuid] = sumBy(siteReports, ({ id }) => sumBy(treesByReportId[id], "amount"));
     }
 
     return result;

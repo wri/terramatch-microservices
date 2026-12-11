@@ -1562,6 +1562,44 @@ describe("SitePolygonsService", () => {
     });
   });
 
+  describe("filterEligibleForStatus", () => {
+    it("keeps only polygons with a passing validation for approval", async () => {
+      const [passed, partial, failed, notChecked] = await Promise.all([
+        SitePolygonFactory.build({ validationStatus: "passed" }),
+        SitePolygonFactory.build({ validationStatus: "partial" }),
+        SitePolygonFactory.build({ validationStatus: "failed" }),
+        SitePolygonFactory.build({ validationStatus: null })
+      ]);
+
+      expect(service.filterEligibleForStatus("approved", [passed, partial, failed, notChecked])).toEqual([
+        passed,
+        partial
+      ]);
+    });
+
+    it("keeps only Draft or Information Required polygons with a passing validation for submission", async () => {
+      const [draft, informationRequired, approved, failedDraft] = await Promise.all([
+        SitePolygonFactory.build({ status: "draft", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "information-required", validationStatus: "partial" }),
+        SitePolygonFactory.build({ status: "approved", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "draft", validationStatus: "failed" })
+      ]);
+
+      expect(
+        service.filterEligibleForStatus("pending-approval", [draft, informationRequired, approved, failedDraft])
+      ).toEqual([draft, informationRequired]);
+    });
+
+    it("keeps every polygon for statuses without eligibility rules", async () => {
+      const sitePolygons = await Promise.all([
+        SitePolygonFactory.build({ validationStatus: "failed" }),
+        SitePolygonFactory.build({ validationStatus: null })
+      ]);
+
+      expect(service.filterEligibleForStatus("information-required", sitePolygons)).toEqual(sitePolygons);
+    });
+  });
+
   describe("updateBulkStatus", () => {
     it("should create audit status records with null user fields", async () => {
       const data = [{ type: "sitePolygons", id: "polygon-a" }];

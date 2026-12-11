@@ -12,6 +12,7 @@ import {
   ProjectFactory,
   ProjectReportFactory,
   ProjectUserFactory,
+  UserFactory,
   TaskFactory
 } from "@terramatch-microservices/database/factories";
 import { BadRequestException } from "@nestjs/common/exceptions/bad-request.exception";
@@ -20,7 +21,7 @@ import { NurseryReportProcessor } from "./nursery-report.processor";
 import { PolicyService } from "@terramatch-microservices/common";
 import { expectExportAllFiltersManaged, expectExportAllFiltersOwn, mockEntityService } from "./entity.processor.spec";
 import { CsvExportService } from "@terramatch-microservices/common/export/csv-export.service";
-import { setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { mockContextForUser, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
 import { Response } from "express";
 import { InternalServerErrorException, NotFoundException } from "@nestjs/common";
 import { TestingModule } from "@nestjs/testing";
@@ -44,7 +45,7 @@ describe("NurseryReportProcessor", () => {
   });
 
   afterEach(async () => {
-    jest.resetAllMocks();
+    jest.restoreAllMocks();
   });
 
   describe("should return a list of nursery reports when findMany is called with valid parameters", () => {
@@ -704,6 +705,79 @@ describe("NurseryReportProcessor", () => {
         expect.any(Function),
         undefined
       );
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create();
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Zephyr Mine" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+      const other = await NurseryFactory.create({ frameworkKey: "hbf", name: "Zephyr Other" });
+      await NurseryReportFactory.create({ nurseryId: other.id, frameworkKey: "hbf" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names of the reports' nurseries", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({ name: "Zephyr Project", organisationId: organisation.id });
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery A" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("zephyr project")).toEqual(["Zephyr Project"]);
+      expect(await names("zephyr org")).toEqual(["Zephyr Org"]);
+    });
+
+    it("returns the reports of the nurseries in the user's frameworks containing the search", async () => {
+      setMockedPermissions("framework-hbf");
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", name: "Zephyr Nursery" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+      const other = await NurseryFactory.create({ frameworkKey: "ppc", name: "Zephyr Other" });
+      await NurseryReportFactory.create({ nurseryId: other.id, frameworkKey: "ppc" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Nursery"]);
+    });
+
+    it("returns only the reports of the nurseries in the user's projects for manage-own", async () => {
+      const user = await UserFactory.create();
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: user.id, projectId: project.id });
+      const mine = await NurseryFactory.create({ projectId: project.id, name: "Zephyr Mine" });
+      await NurseryReportFactory.create({ nurseryId: mine.id });
+      const theirs = await NurseryFactory.create({ name: "Zephyr Theirs" });
+      await NurseryReportFactory.create({ nurseryId: theirs.id });
+      mockContextForUser(user, "manage-own");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("returns only the reports of the nurseries in the projects the user manages for projects-manage", async () => {
+      const user = await UserFactory.create();
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: user.id, projectId: project.id, isManaging: true });
+      const managed = await NurseryFactory.create({ projectId: project.id, name: "Zephyr Managed" });
+      await NurseryReportFactory.create({ nurseryId: managed.id });
+      const unmanaged = await NurseryFactory.create({ name: "Zephyr Unmanaged" });
+      await NurseryReportFactory.create({ nurseryId: unmanaged.id });
+      mockContextForUser(user, "projects-manage");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Managed"]);
+    });
+
+    it("returns nothing when no permission scopes the search", async () => {
+      const nursery = await NurseryFactory.create({ name: "Zephyr Nursery" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id });
+      setMockedPermissions();
+
+      expect(await processor.fuzzySearchMatches("zephyr")).toEqual([]);
     });
   });
 });

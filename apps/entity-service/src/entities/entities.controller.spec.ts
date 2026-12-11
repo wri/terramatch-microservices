@@ -33,6 +33,7 @@ import { Queue } from "bullmq";
 import { EntityTranslationsService } from "./entity-translations.service";
 import { LocalizationService } from "@terramatch-microservices/common/localization/localization.service";
 import { ReportCountsQueryDto, ReportsMetaQueryDto } from "./dto/report-counts-query.dto";
+import { ProjectMetaFilterOptionsDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 
 export class StubProcessor extends EntityProcessor<Project, ProjectLightDto, ProjectFullDto, EntityUpdateData> {
   LIGHT_DTO = ProjectLightDto;
@@ -116,14 +117,24 @@ describe("EntitiesController", () => {
       entitiesService().countReports.mockResolvedValue(42);
       const reportingPeriods = [{ dueYear: 2025, dueMonth: 6 }];
       entitiesService().reportingPeriods.mockResolvedValue(reportingPeriods);
-      const query = { statuses: ["due"] } as ReportCountsQueryDto;
+      entitiesService().needsActionReportFilters.mockResolvedValue({
+        statuses: ["due", "approved"],
+        updateRequestStatuses: ["information-required"]
+      });
+      const query = { statuses: ["due"], needsAction: true } as ReportCountsQueryDto;
       const result = serialize(await controller.reportCountsGet(query));
       expect(entitiesService().countReports).toHaveBeenCalledWith(query);
       expect(entitiesService().reportingPeriods).toHaveBeenCalledWith(query);
+      expect(entitiesService().needsActionReportFilters).toHaveBeenCalledWith(query);
       expect(result.data).toEqual({
-        id: "?statuses%5B0%5D=due",
+        id: "?needsAction=true&statuses%5B0%5D=due",
         type: "reportCounts",
-        attributes: { totalReports: 42, reportingPeriods }
+        attributes: {
+          totalReports: 42,
+          reportingPeriods,
+          needsActionStatuses: ["due", "approved"],
+          needsActionUpdateRequestStatuses: ["information-required"]
+        }
       });
     });
   });
@@ -138,7 +149,42 @@ describe("EntitiesController", () => {
       expect(result.data).toEqual({
         id: "sitesCounts?status%5B0%5D=approved&status%5B1%5D=draft",
         type: "entityCounts",
-        attributes: { total: 729 }
+        attributes: { total: 729, needsActionStatuses: null, needsActionUpdateRequestStatuses: null }
+      });
+    });
+
+    it("lists the needs action statuses that are present with needsAction", async () => {
+      processor.findMany
+        .mockResolvedValueOnce({ models: [], paginationTotal: 5 })
+        .mockResolvedValueOnce({ models: [], paginationTotal: 3 })
+        .mockResolvedValueOnce({ models: [], paginationTotal: 0 })
+        .mockResolvedValueOnce({ models: [], paginationTotal: 2 });
+      const query = { status: ["draft", "information-required"], needsAction: true };
+      const result = serialize(await controller.sitesCountsGet(query));
+      expect(processor.findMany).toHaveBeenCalledWith({
+        ...query,
+        status: ["draft"],
+        updateRequestStatus: [],
+        page: { number: 1, size: 1 }
+      });
+      expect(processor.findMany).toHaveBeenCalledWith({
+        ...query,
+        status: ["information-required"],
+        updateRequestStatus: [],
+        page: { number: 1, size: 1 }
+      });
+      expect(processor.findMany).toHaveBeenCalledWith({
+        ...query,
+        status: ["approved"],
+        updateRequestStatus: ["information-required"],
+        page: { number: 1, size: 1 }
+      });
+      expect(result.data).toMatchObject({
+        attributes: {
+          total: 5,
+          needsActionStatuses: ["draft", "approved"],
+          needsActionUpdateRequestStatuses: ["information-required"]
+        }
       });
     });
   });
@@ -151,7 +197,7 @@ describe("EntitiesController", () => {
       expect(result.data).toEqual({
         id: "nurseriesCounts?status%5B0%5D=approved&status%5B1%5D=draft",
         type: "entityCounts",
-        attributes: { total: 12 }
+        attributes: { total: 12, needsActionStatuses: null, needsActionUpdateRequestStatuses: null }
       });
     });
   });
@@ -163,6 +209,51 @@ describe("EntitiesController", () => {
       const result = serialize(await controller.entityReportsMetaIndex({ entity: "projects" }, query));
       expect(addReportsMetaIndex).toHaveBeenCalledWith(expect.anything(), query);
       expect(result.meta.resourceType).toBe("projectReportsMetas");
+    });
+  });
+
+  describe("entityProjectsMetaIndex", () => {
+    it("should return the projects meta index document", async () => {
+      const addProjectsMetaIndex = jest.spyOn(processor, "addProjectsMetaIndex").mockResolvedValue();
+      const query: ProjectsMetaQueryDto = { page: { number: 2 }, status: ["approved"] };
+      const result = serialize(await controller.entityProjectsMetaIndex({ entity: "projects" }, query));
+      expect(addProjectsMetaIndex).toHaveBeenCalledWith(expect.anything(), query);
+      expect(result.meta.resourceType).toBe("projectMetas");
+    });
+  });
+
+  describe("entityProjectsMetaFilterOptions", () => {
+    it("should return the filter options resource", async () => {
+      const options = new ProjectMetaFilterOptionsDto({ frameworkKeys: ["ppc"], countries: ["KEN"] });
+      jest.spyOn(processor, "getProjectsMetaFilterOptions").mockResolvedValue(options);
+      const result = serialize(await controller.entityProjectsMetaFilterOptions({ entity: "projects" }));
+      expect(result.data).toMatchObject({ type: "projectMetaFilterOptions", id: "projects", attributes: options });
+    });
+  });
+
+  describe("entityFuzzySearch", () => {
+    it("should add the search results to the document", async () => {
+      entitiesService().addFuzzySearchResults.mockResolvedValue();
+      const result = serialize(await controller.entityFuzzySearch({ entity: "sites" }, { search: "fore" }));
+      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(
+        expect.anything(),
+        "sites",
+        "fore",
+        undefined
+      );
+      expect(result.meta.resourceType).toBe("entitySearchResults");
+    });
+
+    it("should pass the project to limit the search results", async () => {
+      entitiesService().addFuzzySearchResults.mockResolvedValue();
+      const projectUuid = "7d1a2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+      await controller.entityFuzzySearch({ entity: "sites" }, { search: "fore", projectUuid });
+      expect(entitiesService().addFuzzySearchResults).toHaveBeenCalledWith(
+        expect.anything(),
+        "sites",
+        "fore",
+        projectUuid
+      );
     });
   });
 

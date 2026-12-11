@@ -8,7 +8,9 @@ import { PolicyService } from "@terramatch-microservices/common";
 import { AnrPlotGeometry, SitePolygon } from "@terramatch-microservices/database/entities";
 import { serialize } from "@terramatch-microservices/common/util/testing";
 import { FeatureCollection } from "geojson";
-import { Readable } from "stream";
+import { PassThrough, Readable } from "stream";
+import { Response } from "express";
+import AdmZip from "adm-zip";
 
 describe("AnrPlotGeometryController", () => {
   let controller: AnrPlotGeometryController;
@@ -209,28 +211,143 @@ describe("AnrPlotGeometryController", () => {
     });
   });
 
+  describe("getPlotGeometryKml", () => {
+    const createResponse = () => ({ set: jest.fn(), send: jest.fn() }) as unknown as Response;
+
+    it("should throw UnauthorizedException when policy does not authorize", async () => {
+      const response = createResponse();
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+
+      await expect(controller.getPlotGeometryKml(sitePolygonUuid, response)).rejects.toThrow(UnauthorizedException);
+      expect(policyService.authorize).toHaveBeenCalledWith("read", mockPlot);
+      expect(anrPlotGeometryService.buildPlotKml).not.toHaveBeenCalled();
+      expect(response.set).not.toHaveBeenCalled();
+    });
+
+    it("should throw NotFoundException when no plot exists", async () => {
+      const response = createResponse();
+      anrPlotGeometryService.requirePlot.mockRejectedValue(new NotFoundException());
+
+      await expect(controller.getPlotGeometryKml(sitePolygonUuid, response)).rejects.toThrow(NotFoundException);
+      expect(policyService.authorize).not.toHaveBeenCalled();
+      expect(response.set).not.toHaveBeenCalled();
+    });
+
+    it("should throw BadRequestException when the site polygon is not eligible", async () => {
+      const response = createResponse();
+      anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots.mockRejectedValue(new BadRequestException());
+
+      await expect(controller.getPlotGeometryKml(sitePolygonUuid, response)).rejects.toThrow(BadRequestException);
+      expect(anrPlotGeometryService.requirePlot).not.toHaveBeenCalled();
+      expect(response.set).not.toHaveBeenCalled();
+    });
+
+    it("should send the plot grid as KML named after the site polygon", async () => {
+      const response = createResponse();
+      anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots.mockResolvedValue({
+        ...mockSitePolygon,
+        polyName: " North / Ridge "
+      } as SitePolygon);
+      policyService.authorize.mockResolvedValue(undefined);
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      anrPlotGeometryService.buildPlotKml.mockReturnValue("<kml></kml>");
+
+      await controller.getPlotGeometryKml(sitePolygonUuid, response);
+
+      expect(anrPlotGeometryService.buildPlotKml).toHaveBeenCalledWith(mockPlot);
+      expect(response.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          "Content-Type": "application/vnd.google-earth.kml+xml",
+          "Content-Disposition": `attachment; filename="${encodeURIComponent("_north_-_ridge__anr_monitoring_plots.kml")}"`
+        })
+      );
+      expect(response.send).toHaveBeenCalledWith("<kml></kml>");
+    });
+  });
+
+  describe("getPlotGeometryKmz", () => {
+    const createResponse = () => {
+      const stream = new PassThrough();
+      const chunks: Buffer[] = [];
+      stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+      const response = Object.assign(stream, { set: jest.fn() }) as unknown as Response;
+      return { response, getBody: () => Buffer.concat(chunks) };
+    };
+
+    it("should throw UnauthorizedException when policy does not authorize", async () => {
+      const { response } = createResponse();
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+
+      await expect(controller.getPlotGeometryKmz(sitePolygonUuid, response)).rejects.toThrow(UnauthorizedException);
+      expect(response.set).not.toHaveBeenCalled();
+    });
+
+    it("should throw NotFoundException when no plot exists", async () => {
+      const { response } = createResponse();
+      anrPlotGeometryService.requirePlot.mockRejectedValue(new NotFoundException());
+
+      await expect(controller.getPlotGeometryKmz(sitePolygonUuid, response)).rejects.toThrow(NotFoundException);
+      expect(response.set).not.toHaveBeenCalled();
+    });
+
+    it("should throw BadRequestException when the site polygon is not eligible", async () => {
+      const { response } = createResponse();
+      anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots.mockRejectedValue(new BadRequestException());
+
+      await expect(controller.getPlotGeometryKmz(sitePolygonUuid, response)).rejects.toThrow(BadRequestException);
+      expect(response.set).not.toHaveBeenCalled();
+    });
+
+    it("should stream a zip with the plot KML as its only doc.kml entry, named 'polygon' when the polygon has no name", async () => {
+      const { response, getBody } = createResponse();
+      policyService.authorize.mockResolvedValue(undefined);
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      anrPlotGeometryService.buildPlotKml.mockReturnValue("<kml></kml>");
+
+      await controller.getPlotGeometryKmz(sitePolygonUuid, response);
+
+      expect(anrPlotGeometryService.buildPlotKml).toHaveBeenCalledWith(mockPlot);
+      expect(response.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          "Content-Type": "application/vnd.google-earth.kmz",
+          "Content-Disposition": `attachment; filename="${encodeURIComponent("polygon_anr_monitoring_plots.kmz")}"`
+        })
+      );
+      const entries = new AdmZip(getBody()).getEntries();
+      expect(entries.map(({ entryName }) => entryName)).toEqual(["doc.kml"]);
+      expect(entries[0].getData().toString()).toBe("<kml></kml>");
+    });
+  });
+
   describe("upsertPlotGeometry", () => {
+    beforeEach(() => {
+      anrPlotGeometryService.getPlot.mockResolvedValue(null);
+    });
+
+    it("should authorize update against the existing plot when replacing", async () => {
+      anrPlotGeometryService.getPlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
+      policyService.authorize.mockRejectedValue(new UnauthorizedException());
+      const file = createMockFile();
+
+      await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow(UnauthorizedException);
+      expect(anrPlotGeometryService.getPlot).toHaveBeenCalledWith(mockSitePolygon.id, ["id", "sitePolygonId"]);
+      expect(policyService.authorize).toHaveBeenCalledWith("update", mockPlot);
+      expect(geometryFileProcessingService.parseGeometryFile).not.toHaveBeenCalled();
+    });
+
     it("should throw UnauthorizedException when policy does not authorize", async () => {
       policyService.authorize.mockRejectedValue(new UnauthorizedException());
       const file = createMockFile();
 
       await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow(UnauthorizedException);
-      expect(policyService.authorize).toHaveBeenCalledWith("create", AnrPlotGeometry);
-      expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).not.toHaveBeenCalled();
-    });
-
-    it("should throw UnauthorizedException when userId is null", async () => {
-      policyService.authorize.mockResolvedValue(undefined);
-      Object.defineProperty(policyService, "userId", {
-        value: null,
-        writable: true,
-        configurable: true
-      });
-      const file = createMockFile();
-
-      await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow(UnauthorizedException);
-      await expect(controller.upsertPlotGeometry(sitePolygonUuid, file)).rejects.toThrow("User must be authenticated");
-      expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).not.toHaveBeenCalled();
+      expect(policyService.authorize).toHaveBeenCalledWith(
+        "create",
+        expect.objectContaining({ sitePolygonId: mockSitePolygon.id })
+      );
+      expect(geometryFileProcessingService.parseGeometryFile).not.toHaveBeenCalled();
+      expect(anrPlotGeometryService.upsertPlot).not.toHaveBeenCalled();
     });
 
     it("should throw NotFoundException when site polygon does not exist", async () => {
@@ -246,6 +363,7 @@ describe("AnrPlotGeometryController", () => {
       );
 
       expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).toHaveBeenCalledWith(sitePolygonUuid);
+      expect(policyService.authorize).not.toHaveBeenCalled();
       expect(geometryFileProcessingService.parseGeometryFile).not.toHaveBeenCalled();
     });
 
@@ -285,12 +403,12 @@ describe("AnrPlotGeometryController", () => {
 
   describe("deletePlotGeometry", () => {
     it("should throw UnauthorizedException when policy does not authorize", async () => {
+      anrPlotGeometryService.requirePlot.mockResolvedValue(mockPlot as AnrPlotGeometry);
       policyService.authorize.mockRejectedValue(new UnauthorizedException());
 
       await expect(controller.deletePlotGeometry(sitePolygonUuid)).rejects.toThrow(UnauthorizedException);
-      expect(policyService.authorize).toHaveBeenCalledWith("delete", AnrPlotGeometry);
-      expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).not.toHaveBeenCalled();
-      expect(anrPlotGeometryService.requirePlot).not.toHaveBeenCalled();
+      expect(policyService.authorize).toHaveBeenCalledWith("delete", mockPlot);
+      expect(anrPlotGeometryService.deletePlot).not.toHaveBeenCalled();
     });
 
     it("should throw NotFoundException when no plot exists for site polygon", async () => {
@@ -305,6 +423,7 @@ describe("AnrPlotGeometryController", () => {
       );
       expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).toHaveBeenCalledWith(sitePolygonUuid);
       expect(anrPlotGeometryService.requirePlot).toHaveBeenCalledWith(mockSitePolygon.id);
+      expect(policyService.authorize).not.toHaveBeenCalled();
       expect(anrPlotGeometryService.deletePlot).not.toHaveBeenCalled();
     });
 
@@ -315,7 +434,7 @@ describe("AnrPlotGeometryController", () => {
 
       const result = await controller.deletePlotGeometry(sitePolygonUuid);
 
-      expect(policyService.authorize).toHaveBeenCalledWith("delete", AnrPlotGeometry);
+      expect(policyService.authorize).toHaveBeenCalledWith("delete", mockPlot);
       expect(anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots).toHaveBeenCalledWith(sitePolygonUuid);
       expect(anrPlotGeometryService.requirePlot).toHaveBeenCalledWith(mockSitePolygon.id);
       expect(anrPlotGeometryService.deletePlot).toHaveBeenCalledWith(mockSitePolygon.id);

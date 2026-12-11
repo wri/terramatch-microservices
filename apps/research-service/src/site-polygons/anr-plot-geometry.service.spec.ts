@@ -85,7 +85,7 @@ describe("AnrPlotGeometryService", () => {
   });
 
   describe("assertSitePolygonEligibleForAnrPlotGeometry", () => {
-    it("should throw when status is not approved", () => {
+    it("should throw when status is not approved or pending approval", () => {
       const sitePolygon = {
         status: "draft",
         practice: ["assisted-natural-regeneration"]
@@ -93,7 +93,7 @@ describe("AnrPlotGeometryService", () => {
 
       expect(() => service.assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon)).toThrow(BadRequestException);
       expect(() => service.assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon)).toThrow(
-        "ANR monitoring plots are only available for site polygons with approved status."
+        "ANR monitoring plots are only available for site polygons with approved or pending-approval status."
       );
     });
 
@@ -113,6 +113,27 @@ describe("AnrPlotGeometryService", () => {
       const sitePolygon = { status: "approved", practice: null } as SitePolygon;
 
       expect(() => service.assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon)).toThrow(BadRequestException);
+    });
+
+    it("should throw when status is null", () => {
+      const sitePolygon = { status: null, practice: ["assisted-natural-regeneration"] } as SitePolygon;
+
+      expect(() => service.assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon)).toThrow(BadRequestException);
+    });
+
+    it.each(["information-required", "draft"])("should throw when status is %s", status => {
+      const sitePolygon = { status, practice: ["assisted-natural-regeneration"] } as SitePolygon;
+
+      expect(() => service.assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon)).toThrow(BadRequestException);
+    });
+
+    it("should not throw when pending approval and practice includes assisted-natural-regeneration", () => {
+      const sitePolygon = {
+        status: "pending-approval",
+        practice: ["assisted-natural-regeneration"]
+      } as SitePolygon;
+
+      expect(() => service.assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon)).not.toThrow();
     });
 
     it("should not throw when approved and practice includes assisted-natural-regeneration", () => {
@@ -138,7 +159,7 @@ describe("AnrPlotGeometryService", () => {
     it("should throw BadRequestException when site polygon is not eligible", async () => {
       (SitePolygon.findOne as jest.Mock).mockResolvedValue({
         uuid: "sp-1",
-        status: "pending-approval",
+        status: "information-required",
         practice: ["assisted-natural-regeneration"]
       } as SitePolygon);
 
@@ -155,7 +176,10 @@ describe("AnrPlotGeometryService", () => {
 
       const result = await service.requireSitePolygonEligibleForAnrPlots("sp-1");
 
-      expect(SitePolygon.findOne).toHaveBeenCalledWith({ where: { uuid: "sp-1" } });
+      expect(SitePolygon.findOne).toHaveBeenCalledWith({
+        where: { uuid: "sp-1" },
+        attributes: ["id", "status", "practice", "polyName"]
+      });
       expect(result).toBe(eligible);
     });
   });
@@ -170,6 +194,17 @@ describe("AnrPlotGeometryService", () => {
         where: { sitePolygonId }
       });
       expect(result).toEqual(mockPlot);
+    });
+
+    it("should only load the requested attributes", async () => {
+      (AnrPlotGeometry.findOne as jest.Mock).mockResolvedValue(mockPlot as AnrPlotGeometry);
+
+      await service.getPlot(sitePolygonId, ["id", "sitePolygonId"]);
+
+      expect(AnrPlotGeometry.findOne).toHaveBeenCalledWith({
+        where: { sitePolygonId },
+        attributes: ["id", "sitePolygonId"]
+      });
     });
 
     it("should return null when no plot exists for site polygon", async () => {
@@ -405,6 +440,19 @@ describe("AnrPlotGeometryService", () => {
       expect(AnrPlotGeometry.destroy).toHaveBeenCalledWith({
         where: { sitePolygonId }
       });
+    });
+  });
+
+  describe("buildPlotKml", () => {
+    it("should name each placemark after its plot and keep plot attributes", () => {
+      const kml = service.buildPlotKml({ ...mockPlot, geojson: featureCollection } as AnrPlotGeometry);
+
+      expect(kml).toContain("<Placemark>");
+      expect(kml).toContain("<name>Plot 1</name>");
+      expect(kml).toContain('<Data name="plotId"><value>1</value></Data>');
+      expect(kml).toContain('<Data name="areaM2"><value>2</value></Data>');
+      expect(kml).toContain("<Polygon>");
+      expect(kml).toContain("<coordinates>0,0\n0.001,0\n0.001,0.001\n0,0.001\n0,0</coordinates>");
     });
   });
 });

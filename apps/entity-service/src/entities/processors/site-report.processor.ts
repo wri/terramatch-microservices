@@ -1,3 +1,4 @@
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { Response } from "express";
 import {
   Media,
@@ -10,9 +11,9 @@ import {
   Tracking,
   TreeSpecies
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor } from "./entity-processor";
+import { ExportAllOptions, ReportProcessor, FuzzySearchMatch, matchingFuzzyNames } from "./entity-processor";
 import { EntityQueryDto, SideloadType } from "../dto/entity-query.dto";
-import { Includeable, literal, Op, WhereOptions } from "sequelize";
+import { Includeable, literal, Op, WhereOptions, col, fn } from "sequelize";
 import { BadRequestException, InternalServerErrorException, NotFoundException } from "@nestjs/common";
 import { FrameworkKey } from "@terramatch-microservices/database/constants/framework";
 import { SiteReportFullDto, SiteReportLightDto, SiteReportMedia } from "../dto/site-report.dto";
@@ -114,6 +115,72 @@ export class SiteReportProcessor extends ReportProcessor<
   SiteReportFullDto,
   ReportUpdateAttributes
 > {
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    // The report is listed under its site, so the search matches the site, its project and the project's organisation.
+    const accessWhere = this.fuzzySearchAccessWhere();
+    if (accessWhere == null) return [];
+
+    const term = `%${escapeLikeTerm(search)}%`;
+    const reports = await SiteReport.findAll({
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$site.project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { "$site.name$": { [Op.like]: term } },
+              { "$site.project.name$": { [Op.like]: term } },
+              { "$site.project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      include: [
+        {
+          model: Site,
+          attributes: ["uuid", "name"],
+          required: true,
+          include: [
+            {
+              association: "project",
+              attributes: ["uuid", "name"],
+              include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+            }
+          ]
+        }
+      ],
+      order: [
+        [fn("length", col("site.name")), "ASC"],
+        [col("site.name"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [report.site, report.site?.project, report.site?.project?.organisation])
+    );
+  }
+
+  /** Limits a fuzzy search to the site reports the current user may read, based on their permissions. */
+  private fuzzySearchAccessWhere(): WhereOptions<SiteReport> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) {
+      return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    } else if (permissions?.includes("manage-own")) {
+      return {
+        "$site.project.id$": { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) }
+      };
+    } else if (permissions?.includes("projects-manage")) {
+      return {
+        "$site.project.id$": { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) }
+      };
+    }
+  }
+
   readonly LIGHT_DTO = SiteReportLightDto;
   readonly FULL_DTO = SiteReportFullDto;
 

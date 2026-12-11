@@ -5,10 +5,11 @@ import {
   Project,
   ProjectUser
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor } from "./entity-processor";
+import { ExportAllOptions, FuzzySearchMatch, matchingFuzzyNames, ReportProcessor } from "./entity-processor";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { CreationAttributes, Includeable, Op } from "sequelize";
+import { CreationAttributes, Includeable, Op, WhereOptions, col, fn } from "sequelize";
 import { DisturbanceReportUpdateAttributes } from "../dto/entity-update.dto";
 import {
   DisturbanceReportFullDto,
@@ -198,6 +199,65 @@ export class DisturbanceReportProcessor extends ReportProcessor<
 > {
   readonly LIGHT_DTO = DisturbanceReportLightDto;
   readonly FULL_DTO = DisturbanceReportFullDto;
+
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    const access = this.fuzzySearchAccessWhere();
+    // Matches the same fields as the index search: the report's title, its project and the project's organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const reports = await DisturbanceReport.findAll({
+      where: {
+        [Op.and]: [
+          ...(access == null ? [] : [access]),
+          ...(projectUuid == null ? [] : [{ "$project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { title: { [Op.like]: term } },
+              { "$project.name$": { [Op.like]: term } },
+              { "$project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      attributes: ["uuid", "title"],
+      include: [
+        {
+          association: "project",
+          attributes: ["uuid", "name"],
+          include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+        }
+      ],
+      order: [
+        [fn("length", col("DisturbanceReport.title")), "ASC"],
+        [col("DisturbanceReport.title"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [
+        { uuid: report.uuid, name: report.title },
+        report.project,
+        report.project?.organisation
+      ])
+    );
+  }
+
+  /** Limits a fuzzy search to the reports the current user may read, the same rules the index uses. */
+  private fuzzySearchAccessWhere(): WhereOptions<DisturbanceReport> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    if (permissions?.includes("manage-own")) {
+      return { projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) } };
+    }
+    if (permissions?.includes("projects-manage")) {
+      return { projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) } };
+    }
+    return undefined;
+  }
 
   async findOne(uuid: string) {
     return await DisturbanceReport.findOne({

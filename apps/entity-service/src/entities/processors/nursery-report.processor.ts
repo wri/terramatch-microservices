@@ -1,3 +1,4 @@
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import {
   Media,
   Nursery,
@@ -6,9 +7,9 @@ import {
   ProjectReport,
   ProjectUser
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor } from "./entity-processor";
+import { ExportAllOptions, ReportProcessor, FuzzySearchMatch, matchingFuzzyNames } from "./entity-processor";
 import { EntityQueryDto } from "../dto/entity-query.dto";
-import { Includeable, literal, Op, WhereOptions } from "sequelize";
+import { Includeable, literal, Op, WhereOptions, col, fn } from "sequelize";
 import { BadRequestException, InternalServerErrorException, NotFoundException } from "@nestjs/common";
 import { FrameworkKey } from "@terramatch-microservices/database/constants/framework";
 import { NurseryReportFullDto, NurseryReportLightDto, NurseryReportMedia } from "../dto/nursery-report.dto";
@@ -94,6 +95,72 @@ export class NurseryReportProcessor extends ReportProcessor<
   NurseryReportFullDto,
   ReportUpdateAttributes
 > {
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    // The report is listed under its nursery, so the search matches the nursery, its project and the project's organisation.
+    const accessWhere = this.fuzzySearchAccessWhere();
+    if (accessWhere == null) return [];
+
+    const term = `%${escapeLikeTerm(search)}%`;
+    const reports = await NurseryReport.findAll({
+      where: {
+        [Op.and]: [
+          accessWhere,
+          ...(projectUuid == null ? [] : [{ "$nursery.project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { "$nursery.name$": { [Op.like]: term } },
+              { "$nursery.project.name$": { [Op.like]: term } },
+              { "$nursery.project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      include: [
+        {
+          model: Nursery,
+          attributes: ["uuid", "name"],
+          required: true,
+          include: [
+            {
+              association: "project",
+              attributes: ["uuid", "name"],
+              include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+            }
+          ]
+        }
+      ],
+      order: [
+        [fn("length", col("nursery.name")), "ASC"],
+        [col("nursery.name"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [report.nursery, report.nursery?.project, report.nursery?.project?.organisation])
+    );
+  }
+
+  /** Limits a fuzzy search to the nursery reports the current user may read, based on their permissions. */
+  private fuzzySearchAccessWhere(): WhereOptions<NurseryReport> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) {
+      return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    } else if (permissions?.includes("manage-own")) {
+      return {
+        "$nursery.project.id$": { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) }
+      };
+    } else if (permissions?.includes("projects-manage")) {
+      return {
+        "$nursery.project.id$": { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) }
+      };
+    }
+  }
+
   readonly LIGHT_DTO = NurseryReportLightDto;
   readonly FULL_DTO = NurseryReportFullDto;
 

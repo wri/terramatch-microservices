@@ -3,6 +3,9 @@ import { ProjectProcessor, SiteProcessor } from "./processors";
 import { Model, ModelCtor } from "sequelize-typescript";
 import { EntityProcessor, ExportAllOptions } from "./processors/entity-processor";
 import { EntityQueryDto } from "./dto/entity-query.dto";
+import { EntitySearchResultDto, FuzzySearchEntity } from "./dto/entity-search.dto";
+import { DocumentBuilder } from "@terramatch-microservices/common/util";
+import { FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { PaginatedQueryBuilder } from "@terramatch-microservices/common/util/paginated-query.builder";
 import { MediaService } from "@terramatch-microservices/common/media/media.service";
 import {
@@ -78,7 +81,16 @@ import { Subquery } from "@terramatch-microservices/database/util/subquery.build
 import { DateTime } from "luxon";
 import { REPORT_COUNT_TYPES, ReportCountsQueryDto, ReportCountType } from "./dto/report-counts-query.dto";
 import { ReportingPeriodDto } from "./dto/report-counts.dto";
-import { filteredReportsSubquery, REPORT_FILTER_MODELS, ReportFilter } from "./report-filters";
+import {
+  filteredReportsSubquery,
+  NEEDS_ACTION_UPDATE_REQUEST_STATUSES,
+  NeedsActionUpdateRequestStatus,
+  REPORT_FILTER_MODELS,
+  REPORT_NEEDS_ACTION_STATUSES,
+  ReportFilter,
+  ReportNeedsActionFilterStatus
+} from "./report-filters";
+import { APPROVED } from "@terramatch-microservices/database/constants/status";
 
 // The keys of this array must match the type in the resulting DTO.
 export const ENTITY_PROCESSORS = {
@@ -95,6 +107,16 @@ export const ENTITY_PROCESSORS = {
 
 export type ProcessableEntity = keyof typeof ENTITY_PROCESSORS;
 export const PROCESSABLE_ENTITIES = Object.keys(ENTITY_PROCESSORS) as ProcessableEntity[];
+
+// Entity types each fuzzy search request covers. "reports" is answered by the three progress report types together,
+// and "additionalReports" by the three additional report types (financial, SRP and disturbance) together.
+const FUZZY_SEARCH_TYPES: Record<FuzzySearchEntity, ProcessableEntity[]> = {
+  sites: ["sites"],
+  nurseries: ["nurseries"],
+  projects: ["projects"],
+  reports: ["projectReports", "siteReports", "nurseryReports"],
+  additionalReports: ["financialReports", "srpReports", "disturbanceReports"]
+};
 export const POLYGON_STATUSES_FILTERS = [
   "no-polygons",
   "pending-approval",
@@ -226,6 +248,35 @@ export class EntitiesService {
   }
 
   /**
+   * With needsAction, returns the statuses and update request statuses to select to show every needs action group
+   * that has at least one report matching the rest of the query. Returns null without needsAction.
+   */
+  async needsActionReportFilters(query: ReportCountsQueryDto): Promise<{
+    statuses: ReportNeedsActionFilterStatus[];
+    updateRequestStatuses: NeedsActionUpdateRequestStatus[];
+  } | null> {
+    if (query.needsAction !== true) return null;
+
+    const [statusCounts, updateCount] = await Promise.all([
+      Promise.all(
+        REPORT_NEEDS_ACTION_STATUSES.map(status =>
+          this.countReports({ ...query, statuses: [status], updateRequestStatuses: undefined })
+        )
+      ),
+      this.countReports({
+        ...query,
+        statuses: [APPROVED],
+        updateRequestStatuses: [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES]
+      })
+    ]);
+    const statuses: ReportNeedsActionFilterStatus[] = REPORT_NEEDS_ACTION_STATUSES.filter(
+      (_, index) => statusCounts[index] > 0
+    );
+    if (updateCount === 0) return { statuses, updateRequestStatuses: [] };
+    return { statuses: [...statuses, APPROVED], updateRequestStatuses: [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES] };
+  }
+
+  /**
    * Returns the distinct due month / year of reports matching the query, newest first. The due date
    * filters are ignored so that the result can be used to offer the available periods to select.
    */
@@ -270,6 +321,7 @@ export class EntitiesService {
     dueYear,
     statuses,
     updateRequestStatuses,
+    needsAction,
     search,
     projectUuid
   }: ReportCountsQueryDto): ReportFilter | undefined {
@@ -286,6 +338,7 @@ export class EntitiesService {
       statuses: statuses != null && statuses.length > 0 ? statuses : undefined,
       updateRequestStatuses:
         updateRequestStatuses != null && updateRequestStatuses.length > 0 ? updateRequestStatuses : undefined,
+      requiresAttention: needsAction === true,
       dueDateFrom: dueDateFrom == null ? undefined : DateTime.fromISO(dueDateFrom, { zone: "utc" }).toJSDate(),
       dueDateTo: dueDateTo == null ? undefined : DateTime.fromISO(dueDateTo, { zone: "utc" }).toJSDate(),
       dueMonth,
@@ -344,6 +397,37 @@ export class EntitiesService {
 
   async localizeText(text: string, params?: ITranslateParams) {
     return await this.localizationService.localizeText(text, this.userLocale, params);
+  }
+
+  /**
+   * Adds the names matching the search to the document. "reports" searches the project, site and nursery reports in
+   * one pass, so the closest names come first across all of them. The result is limited to FUZZY_SEARCH_LIMIT.
+   */
+  async addFuzzySearchResults(
+    document: DocumentBuilder,
+    entity: FuzzySearchEntity,
+    search: string,
+    projectUuid?: string
+  ) {
+    const matches = (
+      await Promise.all(
+        FUZZY_SEARCH_TYPES[entity].map(type => this.createEntityProcessor(type).fuzzySearchMatches(search, projectUuid))
+      )
+    ).flat();
+    matches.sort((a, b) => {
+      const byLength = (a.name ?? "").length - (b.name ?? "").length;
+      return byLength !== 0 ? byLength : (a.name ?? "").localeCompare(b.name ?? "");
+    });
+    const seenNames = new Set<string>();
+    const unique = matches.filter(({ name }) => {
+      const key = (name ?? "").toLowerCase();
+      if (seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    });
+    for (const { uuid, name } of unique.slice(0, FUZZY_SEARCH_LIMIT)) {
+      document.addData(uuid, new EntitySearchResultDto({ uuid, name }));
+    }
   }
 
   createEntityProcessor<T extends EntityModel>(entity: ProcessableEntity) {

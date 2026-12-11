@@ -170,7 +170,7 @@ export class OrganisationsController {
 
     const document = buildJsonApi(OrganisationFullDto).addData(
       organisation.uuid,
-      new OrganisationFullDto(organisation)
+      await this.organisationsService.getFullDto(organisation)
     ).document;
 
     await this.organisationsService.processSideloads(document, organisation, query);

@@ -12,6 +12,7 @@ import {
   OrganisationFactory,
   ProjectFactory,
   ProjectUserFactory,
+  UserFactory,
   SiteFactory,
   TaskFactory
 } from "@terramatch-microservices/database/factories";
@@ -30,7 +31,9 @@ import { faker } from "@faker-js/faker";
 import { ScheduledJobFactory } from "@terramatch-microservices/database/factories/scheduled-job.factory";
 import { expectExportAllFiltersManaged, expectExportAllFiltersOwn, mockEntityService } from "./entity.processor.spec";
 import { CsvExportService } from "@terramatch-microservices/common/export/csv-export.service";
-import { setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { mockContextForUser, serialize, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { EntitySearchResultDto } from "../dto/entity-search.dto";
+import { JsonApiDocument, Resource } from "@terramatch-microservices/common/util";
 import { Op } from "sequelize";
 import { FrameworkKey } from "@terramatch-microservices/database/constants";
 import { TestingModule } from "@nestjs/testing";
@@ -148,6 +151,37 @@ describe("SiteProcessor", () => {
       await expectSites([fourth], { country: "CA" });
     });
 
+    it("filters to the sites that need action", async () => {
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: policyService().userId, projectId: project.id });
+      const projectId = project.id;
+
+      const draft = await SiteFactory.create({ projectId, status: "draft", updateRequestStatus: null });
+      const informationRequired = await SiteFactory.create({
+        projectId,
+        status: "information-required",
+        updateRequestStatus: null
+      });
+      const updateInformationRequired = await SiteFactory.create({
+        projectId,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      await SiteFactory.create({ projectId, status: "pending-approval", updateRequestStatus: null });
+      await SiteFactory.create({ projectId, status: "approved", updateRequestStatus: "draft" });
+      await SiteFactory.create({ projectId, status: "approved", updateRequestStatus: "pending-approval" });
+
+      await expectSites([draft, informationRequired, updateInformationRequired], { needsAction: true });
+      // The main status and the update request status are separate groups.
+      await expectSites([informationRequired], { needsAction: true, status: ["information-required"] });
+      await expectSites([updateInformationRequired], {
+        needsAction: true,
+        status: ["approved"],
+        updateRequestStatus: ["information-required"]
+      });
+      await expectSites([], { needsAction: true, status: ["pending-approval"] });
+    });
+
     it("filters by the latest approved non-null plantingStatus", async () => {
       const inProgress = await SiteFactory.create();
       const completed = await SiteFactory.create();
@@ -251,6 +285,14 @@ describe("SiteProcessor", () => {
       await expectSites([site], { searchFilter: "Boring" });
     });
 
+    it("should support search by organisation name", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Quokka Org" });
+      const project = await ProjectFactory.create({ name: "Plain Project", organisationId: organisation.id });
+      const site = await SiteFactory.create({ name: "Plain Site", projectId: project.id });
+
+      await expectSites([site], { search: "Quokka" });
+    });
+
     describe("processSideloads", () => {
       it("should throw", async () => {
         setMockedPermissions("framework-terrafund-non-profits");
@@ -259,6 +301,66 @@ describe("SiteProcessor", () => {
           processor.addIndex(buildJsonApi(SiteLightDto), { sideloads: [{ entity: "siteReports", pageSize: 1 }] })
         ).rejects.toThrow(BadRequestException);
       });
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    const search = async (term: string) => {
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      for (const { uuid, name } of await processor.fuzzySearchMatches(term)) {
+        document.addData(uuid, new EntitySearchResultDto({ uuid, name }));
+      }
+      return serialize(document);
+    };
+    const names = (result: JsonApiDocument) => (result.data as Resource[]).map(({ attributes }) => attributes.name);
+
+    it("returns sites in the user's frameworks containing the search anywhere in the name, shortest first", async () => {
+      setMockedPermissions("framework-hbf");
+      await SiteFactory.create({ frameworkKey: "hbf", name: "North Forest Restoration" });
+      await SiteFactory.create({ frameworkKey: "hbf", name: "Forest Edge" });
+      await SiteFactory.create({ frameworkKey: "hbf", name: "Rainforest" });
+      await SiteFactory.create({ frameworkKey: "ppc", name: "Forest Valley" });
+
+      const result = await search("fore");
+      expect(names(result)).toEqual(["Rainforest", "Forest Edge", "North Forest Restoration"]);
+    });
+
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create();
+      await SiteFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Zephyr Mine" });
+      await SiteFactory.create({ frameworkKey: "hbf", name: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names that contain the search", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({ name: "Zephyr Project", organisationId: organisation.id });
+      await SiteFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Site A" });
+      await SiteFactory.create({ frameworkKey: "hbf", name: "Site B" });
+
+      expect(names(await search("zephyr project"))).toEqual(["Zephyr Project"]);
+      expect(names(await search("zephyr org"))).toEqual(["Zephyr Org"]);
+    });
+
+    it("returns only sites in the user's projects for manage-own", async () => {
+      const user = await UserFactory.create();
+      mockContextForUser(user, "manage-own");
+      const project = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: user.id, projectId: project.id });
+      await SiteFactory.create({ projectId: project.id, name: "Forest Edge" });
+      await SiteFactory.create({ name: "Forest Valley" });
+
+      expect(names(await search("forest"))).toEqual(["Forest Edge"]);
+    });
+
+    it("leaves out the matching sites the user may not read", async () => {
+      setMockedPermissions();
+      await SiteFactory.create({ name: "Forest Edge" });
+      expect(names(await search("forest"))).toEqual([]);
     });
   });
 
@@ -436,29 +538,33 @@ describe("SiteProcessor", () => {
 
   describe("delete", () => {
     it("should allow an admin to delete a site", async () => {
+      const user = await UserFactory.create();
       const site = await SiteFactory.create();
-      setMockedPermissions("manage-own");
+      mockContextForUser(user, "manage-own");
       await processor.delete(site);
       expect(site.deletedAt).not.toBeNull();
     });
 
     it("should not allow a non-admin to delete a non-draft site", async () => {
+      const user = await UserFactory.create();
       const site = await SiteFactory.create({ status: "approved" });
-      setMockedPermissions("manage-own");
+      mockContextForUser(user, "manage-own");
       await expect(processor.delete(site)).rejects.toThrow(NotAcceptableException);
     });
 
     it("should allow a non-admin to delete a draft site even if it has reports", async () => {
+      const user = await UserFactory.create();
       const site = await SiteFactory.create({ status: "draft" });
       await SiteReportFactory.create({ siteId: site.id });
-      setMockedPermissions("manage-own");
+      mockContextForUser(user, "manage-own");
       await processor.delete(site);
       expect(site.deletedAt).not.toBeNull();
     });
 
     it("should allow a non-admin to delete a draft site if it has no reports", async () => {
+      const user = await UserFactory.create();
       const site = await SiteFactory.create({ status: "draft" });
-      setMockedPermissions("manage-own");
+      mockContextForUser(user, "manage-own");
       await processor.delete(site);
       expect(site.deletedAt).not.toBeNull();
     });

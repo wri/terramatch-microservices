@@ -30,6 +30,7 @@ import { SiteFullDto, SiteLightDto } from "./dto/site.dto";
 import {
   EntityIndexParamsDto,
   NurseriesMetaParamsDto,
+  ProjectsMetaParamsDto,
   ReportsMetaParamsDto,
   SitesMetaParamsDto
 } from "./dto/entity-index-params.dto";
@@ -83,8 +84,13 @@ import {
   ProjectSitesMetaDto,
   SitesMetaQueryDto
 } from "./dto/nurseries-meta.dto";
+import { ProjectMetaDto, ProjectMetaFilterOptionsDto, ProjectsMetaQueryDto } from "./dto/project-meta.dto";
 import { ReportCountsDto } from "./dto/report-counts.dto";
 import { EntityCountsDto, EntityCountsQueryDto } from "./dto/entity-counts.dto";
+import { ENTITY_NEEDS_ACTION_STATUSES, EntityNeedsActionFilterStatus } from "./entity-needs-action";
+import { NEEDS_ACTION_UPDATE_REQUEST_STATUSES } from "./report-filters";
+import { APPROVED } from "@terramatch-microservices/database/constants/status";
+import { EntitySearchParamsDto, EntitySearchQueryDto, EntitySearchResultDto } from "./dto/entity-search.dto";
 
 const ASSET_EXPORT_ENTITIES: EntityType[] = [
   "projects",
@@ -120,13 +126,19 @@ export class EntitiesController {
   @JsonApiResponse(ReportCountsDto)
   @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
   async reportCountsGet(@Query() query: ReportCountsQueryDto) {
-    const [totalReports, reportingPeriods] = await Promise.all([
+    const [totalReports, reportingPeriods, needsActionFilters] = await Promise.all([
       this.entitiesService.countReports(query),
-      this.entitiesService.reportingPeriods(query)
+      this.entitiesService.reportingPeriods(query),
+      this.entitiesService.needsActionReportFilters(query)
     ]);
     return buildJsonApi(ReportCountsDto).addData(
       getStableRequestQuery(query),
-      new ReportCountsDto({ totalReports, reportingPeriods })
+      new ReportCountsDto({
+        totalReports,
+        reportingPeriods,
+        needsActionStatuses: needsActionFilters?.statuses ?? null,
+        needsActionUpdateRequestStatuses: needsActionFilters?.updateRequestStatuses ?? null
+      })
     );
   }
 
@@ -158,11 +170,33 @@ export class EntitiesController {
    */
   private async countEntities(entity: "sites" | "nurseries", query: EntityCountsQueryDto) {
     const processor = this.entitiesService.createEntityProcessor(entity);
-    const { paginationTotal } = await processor.findMany({ ...query, page: { number: 1, size: 1 } });
+    const count = async (filters: Pick<EntityCountsQueryDto, "status" | "updateRequestStatus"> = {}) =>
+      (await processor.findMany({ ...query, ...filters, page: { number: 1, size: 1 } })).paginationTotal;
+    // With needsAction, also find which needs action groups are present, selecting each of them in turn.
+    const needsAction = query.needsAction === true;
+    const [total, statusTotals, updateTotal] = await Promise.all([
+      count(),
+      needsAction
+        ? Promise.all(ENTITY_NEEDS_ACTION_STATUSES.map(status => count({ status: [status], updateRequestStatus: [] })))
+        : [],
+      needsAction ? count({ status: [APPROVED], updateRequestStatus: [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES] }) : 0
+    ]);
+    const statuses: EntityNeedsActionFilterStatus[] = ENTITY_NEEDS_ACTION_STATUSES.filter(
+      (_, index) => statusTotals[index] > 0
+    );
+    const hasUpdateGroup = updateTotal > 0;
     // Sites and nurseries share the entityCounts resource, so the entity is part of the ID.
     return buildJsonApi(EntityCountsDto).addData(
       `${entity}Counts${getStableRequestQuery(query)}`,
-      new EntityCountsDto({ total: paginationTotal })
+      new EntityCountsDto({
+        total,
+        needsActionStatuses: needsAction ? (hasUpdateGroup ? [...statuses, APPROVED] : statuses) : null,
+        needsActionUpdateRequestStatuses: needsAction
+          ? hasUpdateGroup
+            ? [...NEEDS_ACTION_UPDATE_REQUEST_STATUSES]
+            : []
+          : null
+      })
     );
   }
 
@@ -229,6 +263,56 @@ export class EntitiesController {
     const processor = this.entitiesService.createEntityProcessor(entity);
     const document = buildJsonApi(ProjectSitesMetaDto, { pagination: "number" });
     await processor.addSitesMetaIndex(document, query);
+    return document;
+  }
+
+  @Get(":entity/projectsMeta")
+  @ApiOperation({
+    operationId: "entityProjectsMetaIndex",
+    summary: "Get a paginated and filtered list of project meta for the My Projects index."
+  })
+  @JsonApiResponse({ data: ProjectMetaDto, pagination: "number" })
+  @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
+  async entityProjectsMetaIndex(@Param() { entity }: ProjectsMetaParamsDto, @Query() query: ProjectsMetaQueryDto) {
+    const processor = this.entitiesService.createEntityProcessor(entity);
+    const document = buildJsonApi(ProjectMetaDto, { pagination: "number" });
+    await processor.addProjectsMetaIndex(document, query);
+    return document;
+  }
+
+  @Get(":entity/projectsMetaFilterOptions")
+  @ApiOperation({
+    operationId: "entityProjectsMetaFilterOptions",
+    summary: "Get the programmes and countries of the projects the My Projects index can list."
+  })
+  @JsonApiResponse(ProjectMetaFilterOptionsDto)
+  @ExceptionResponse(BadRequestException, { description: "Path params invalid" })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
+  async entityProjectsMetaFilterOptions(@Param() { entity }: ProjectsMetaParamsDto) {
+    const processor = this.entitiesService.createEntityProcessor(entity);
+    return buildJsonApi(ProjectMetaFilterOptionsDto).addData(entity, await processor.getProjectsMetaFilterOptions());
+  }
+
+  @Get(":entity/fuzzySearch")
+  @ApiOperation({
+    operationId: "entityFuzzySearch",
+    summary:
+      "Search entity names, matching the search text anywhere in the name. Returns up to 10 entities that " +
+      "the current user has access to, with the shortest matching names first."
+  })
+  @JsonApiResponse({ data: EntitySearchResultDto, hasMany: true })
+  @ExceptionResponse(BadRequestException, { description: "Query params invalid" })
+  @ExceptionResponse(UnauthorizedException, { description: "Authentication failed" })
+  async entityFuzzySearch(
+    @Param() { entity }: EntitySearchParamsDto,
+    @Query() { search, projectUuid }: EntitySearchQueryDto
+  ) {
+    const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+    await this.entitiesService.addFuzzySearchResults(document, entity, search, projectUuid);
+    document.addIndex({
+      requestPath: `/entities/v3/${entity}/fuzzySearch${getStableRequestQuery({ search, projectUuid })}`
+    });
     return document;
   }
 

@@ -1,9 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { FeatureCollection, Geometry } from "geojson";
-import { CreationAttributes } from "sequelize";
+import { Attributes, CreationAttributes } from "sequelize";
+import { toKML } from "@placemarkio/tokml";
 import { AnrPlotGeometry, SitePolygon } from "@terramatch-microservices/database/entities";
+import {
+  POLYGON_APPROVED,
+  POLYGON_PENDING_APPROVAL,
+  PolygonStatus
+} from "@terramatch-microservices/database/constants";
 
 export const ANR_MONITORING_PLOTS_REQUIRED_PRACTICE = "assisted-natural-regeneration";
+
+const ANR_PLOT_ELIGIBLE_STATUSES: readonly PolygonStatus[] = [POLYGON_APPROVED, POLYGON_PENDING_APPROVAL];
 
 const ANR_PLOT_FEATURE_PROPERTY_KEYS = new Set(["plotId", "areaM2", "select"]);
 
@@ -66,8 +74,10 @@ export class AnrPlotGeometryService {
   }
 
   assertSitePolygonEligibleForAnrPlotGeometry(sitePolygon: SitePolygon): void {
-    if (sitePolygon.status !== "approved") {
-      throw new BadRequestException("ANR monitoring plots are only available for site polygons with approved status.");
+    if (sitePolygon.status == null || !ANR_PLOT_ELIGIBLE_STATUSES.includes(sitePolygon.status)) {
+      throw new BadRequestException(
+        "ANR monitoring plots are only available for site polygons with approved or pending-approval status."
+      );
     }
     const practices = sitePolygon.practice ?? [];
     if (!practices.includes(ANR_MONITORING_PLOTS_REQUIRED_PRACTICE)) {
@@ -78,7 +88,10 @@ export class AnrPlotGeometryService {
   }
 
   async requireSitePolygonEligibleForAnrPlots(sitePolygonUuid: string): Promise<SitePolygon> {
-    const sitePolygon = await SitePolygon.findOne({ where: { uuid: sitePolygonUuid } });
+    const sitePolygon = await SitePolygon.findOne({
+      where: { uuid: sitePolygonUuid },
+      attributes: ["id", "status", "practice", "polyName"]
+    });
     if (sitePolygon == null) {
       throw new NotFoundException(`Site polygon not found: ${sitePolygonUuid}`);
     }
@@ -86,8 +99,11 @@ export class AnrPlotGeometryService {
     return sitePolygon;
   }
 
-  async getPlot(sitePolygonId: number): Promise<AnrPlotGeometry | null> {
-    return AnrPlotGeometry.findOne({ where: { sitePolygonId } });
+  async getPlot(
+    sitePolygonId: number,
+    attributes?: (keyof Attributes<AnrPlotGeometry>)[]
+  ): Promise<AnrPlotGeometry | null> {
+    return AnrPlotGeometry.findOne({ where: { sitePolygonId }, attributes });
   }
 
   async requirePlot(sitePolygonId: number): Promise<AnrPlotGeometry> {
@@ -121,5 +137,16 @@ export class AnrPlotGeometryService {
 
   async deletePlot(sitePolygonId: number): Promise<void> {
     await AnrPlotGeometry.destroy({ where: { sitePolygonId } });
+  }
+
+  buildPlotKml(plot: AnrPlotGeometry): string {
+    const featureCollection = plot.geojson as FeatureCollection;
+    return toKML({
+      ...featureCollection,
+      features: featureCollection.features.map(feature => ({
+        ...feature,
+        properties: { name: `Plot ${feature.properties?.plotId}`, ...feature.properties }
+      }))
+    });
   }
 }

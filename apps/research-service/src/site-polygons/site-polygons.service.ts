@@ -75,6 +75,17 @@ type AssociationDtos = {
   site?: Site | null;
 };
 
+const isEligibleForStatus = (status: PolygonStatus, { status: currentStatus, validationStatus }: SitePolygon) => {
+  if (status === POLYGON_APPROVED) return isPassingPolygonValidationStatus(validationStatus);
+  if (status === POLYGON_PENDING_APPROVAL) {
+    return (
+      (currentStatus === POLYGON_DRAFT || currentStatus === POLYGON_INFORMATION_REQUIRED) &&
+      isPassingPolygonValidationStatus(validationStatus)
+    );
+  }
+  return true;
+};
+
 @Injectable()
 export class SitePolygonsService {
   private readonly logger = new TMLogger(SitePolygonsService.name);
@@ -692,47 +703,24 @@ export class SitePolygonsService {
       where: { uuid: { [Op.in]: uuids } },
       attributes: ["uuid", "status", "validationStatus"]
     });
-    if (status === POLYGON_APPROVED) {
-      this.assertSitePolygonsEligibleForApproval(uuids, requestedSitePolygons);
-    } else {
-      this.assertSitePolygonsEligibleForSubmission(uuids, requestedSitePolygons);
-    }
-  }
-
-  private assertSitePolygonsEligibleForApproval(uuids: string[], sitePolygons: SitePolygon[]): void {
-    const sitePolygonsByUuid = new Map(sitePolygons.map(sitePolygon => [sitePolygon.uuid, sitePolygon]));
-
-    const ineligibleUuids = uuids.filter(
-      uuid => !isPassingPolygonValidationStatus(sitePolygonsByUuid.get(uuid)?.validationStatus)
-    );
-
-    if (ineligibleUuids.length > 0) {
-      throw new BadRequestException(
-        "Site polygons must have a Passed or Partially Passed validation result before they can be approved. " +
-          `Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
-      );
-    }
-  }
-
-  private assertSitePolygonsEligibleForSubmission(uuids: string[], sitePolygons: SitePolygon[]): void {
-    const sitePolygonsByUuid = new Map(sitePolygons.map(sitePolygon => [sitePolygon.uuid, sitePolygon]));
-
+    const sitePolygonsByUuid = new Map(requestedSitePolygons.map(sitePolygon => [sitePolygon.uuid, sitePolygon]));
     const ineligibleUuids = uuids.filter(uuid => {
       const sitePolygon = sitePolygonsByUuid.get(uuid);
-      if (sitePolygon == null) return true;
-
-      const hasSubmittableStatus =
-        sitePolygon.status === POLYGON_DRAFT || sitePolygon.status === POLYGON_INFORMATION_REQUIRED;
-      const hasPassingValidation = isPassingPolygonValidationStatus(sitePolygon.validationStatus);
-      return !hasSubmittableStatus || !hasPassingValidation;
+      return sitePolygon == null || !isEligibleForStatus(status, sitePolygon);
     });
+    if (ineligibleUuids.length === 0) return;
 
-    if (ineligibleUuids.length > 0) {
-      throw new BadRequestException(
-        "Site polygons must be Draft or Information Required with a Passed or Partially Passed validation " +
-          `result before they can be submitted. Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
-      );
-    }
+    throw new BadRequestException(
+      status === POLYGON_APPROVED
+        ? "Site polygons must have a Passed or Partially Passed validation result before they can be approved. " +
+            `Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
+        : "Site polygons must be Draft or Information Required with a Passed or Partially Passed validation " +
+            `result before they can be submitted. Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
+    );
+  }
+
+  filterEligibleForStatus(status: PolygonStatus, sitePolygons: SitePolygon[]) {
+    return sitePolygons.filter(sitePolygon => isEligibleForStatus(status, sitePolygon));
   }
 
   async enqueuePolygonValidation(

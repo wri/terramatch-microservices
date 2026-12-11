@@ -1,8 +1,10 @@
+import { ReportStatus, UpdateRequestStatus } from "@terramatch-microservices/database/constants/status";
 import { faker } from "@faker-js/faker";
 import { EntitiesService, ProcessableAssociation, ProcessableEntity } from "./entities.service";
 import { MediaService } from "@terramatch-microservices/common/media/media.service";
 import { DeepMocked } from "@golevelup/ts-jest";
 import { BadRequestException } from "@nestjs/common";
+import { EntityProcessor } from "./processors/entity-processor";
 import { Media, Project } from "@terramatch-microservices/database/entities";
 import {
   DisturbanceReportFactory,
@@ -19,7 +21,9 @@ import {
   TaskFactory,
   UserFactory
 } from "@terramatch-microservices/database/factories";
-import { mockUserContext, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { mockUserContext, serialize, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { buildJsonApi, Resource } from "@terramatch-microservices/common/util";
+import { EntitySearchResultDto } from "./dto/entity-search.dto";
 import { pickApiProperties } from "@terramatch-microservices/common/dto/json-api-attributes";
 import { MediaDto } from "@terramatch-microservices/common/dto/media.dto";
 import { EntityQueryDto } from "./dto/entity-query.dto";
@@ -185,6 +189,65 @@ describe("EntitiesService", () => {
           updateRequestStatuses: ["information-required"]
         })
       ).toBe(0);
+    });
+
+    it("only counts the reports that need action", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      for (const status of ["due", "draft", "information-required", "pending-approval", "approved"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status });
+      }
+      for (const updateRequestStatus of ["draft", "pending-approval", "information-required"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status: "approved", updateRequestStatus });
+      }
+      setMockedPermissions("framework-ppc");
+
+      expect(await service.countReports({ projectUuid, needsAction: true })).toBe(4);
+      expect(await service.countReports({ projectUuid, needsAction: false })).toBe(8);
+    });
+
+    it("selects the needs action groups with the statuses and update request statuses", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      for (const status of ["due", "draft", "information-required", "pending-approval"] as const) {
+        await ProjectReportFactory.create({ projectId, frameworkKey, status });
+      }
+      await ProjectReportFactory.create({
+        projectId,
+        frameworkKey,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      setMockedPermissions("framework-ppc");
+
+      const count = (statuses: ReportStatus[], updateRequestStatuses?: UpdateRequestStatus[]) =>
+        service.countReports({ projectUuid, needsAction: true, statuses, updateRequestStatuses });
+      // The main status and the update request status are separate groups.
+      expect(await count(["information-required"])).toBe(1);
+      expect(await count(["approved"], ["information-required"])).toBe(1);
+      expect(await count(["due", "draft", "information-required", "approved"], ["information-required"])).toBe(4);
+      expect(await count(["due", "draft"])).toBe(2);
+      expect(await count(["pending-approval"])).toBe(0);
+    });
+
+    it("lists the statuses and update request statuses that select the needs action groups present", async () => {
+      const frameworkKey = "ppc";
+      const { id: projectId, uuid: projectUuid } = await ProjectFactory.create({ frameworkKey });
+      await ProjectReportFactory.create({ projectId, frameworkKey, status: "due" });
+      await ProjectReportFactory.create({ projectId, frameworkKey, status: "pending-approval" });
+      await ProjectReportFactory.create({
+        projectId,
+        frameworkKey,
+        status: "approved",
+        updateRequestStatus: "information-required"
+      });
+      setMockedPermissions("framework-ppc");
+
+      expect(await service.needsActionReportFilters({ projectUuid, needsAction: true, statuses: ["due"] })).toEqual({
+        statuses: ["due", "approved"],
+        updateRequestStatuses: ["information-required"]
+      });
+      expect(await service.needsActionReportFilters({ projectUuid })).toBeNull();
     });
 
     it("never matches the update request status of a nothing to report report", async () => {
@@ -451,6 +514,55 @@ describe("EntitiesService", () => {
       expect(mediaService.getMediaStream).toHaveBeenCalledTimes(2);
       expect(append).toHaveBeenCalledTimes(2);
       expect(progressTick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("fuzzy search", () => {
+    const namesIn = (document: ReturnType<typeof buildJsonApi>) =>
+      (serialize(document).data as Resource[]).map(({ attributes }) => attributes.name);
+
+    it("rejects fuzzy search for a processor that does not override it", async () => {
+      await expect(EntityProcessor.prototype.fuzzySearchMatches.call(undefined, "quartzite")).rejects.toThrow(
+        BadRequestException
+      );
+    });
+
+    it("lists the matching reports of all three report types, shortest name first", async () => {
+      setMockedPermissions("framework-hbf");
+      const nursery = await NurseryFactory.create({ frameworkKey: "hbf", name: "Quartzite A" });
+      await NurseryReportFactory.create({ nurseryId: nursery.id, frameworkKey: "hbf" });
+      const site = await SiteFactory.create({ frameworkKey: "hbf", name: "Quartzite long name" });
+      await SiteReportFactory.create({ siteId: site.id, frameworkKey: "hbf" });
+      const project = await ProjectFactory.create({ frameworkKey: "hbf" });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Quartzite CC" });
+
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      await service.addFuzzySearchResults(document, "reports", "quartzite");
+      expect(namesIn(document)).toEqual(["Quartzite A", "Quartzite CC", "Quartzite long name"]);
+    });
+
+    it("lists a name once when several records suggest it", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create({ frameworkKey: "hbf", name: "Mosaic Project" });
+      await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery A" });
+      await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery B" });
+
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      await service.addFuzzySearchResults(document, "nurseries", "mosaic");
+      expect(namesIn(document)).toEqual(["Mosaic Project"]);
+    });
+
+    it("returns at most 10 matches", async () => {
+      setMockedPermissions("framework-hbf");
+      // A unique term keeps records left in the shared test database by earlier runs out of this search.
+      const term = `Limit${Date.now()}`;
+      for (let i = 0; i < 11; i++) {
+        await NurseryFactory.create({ frameworkKey: "hbf", name: `${term} ${i}` });
+      }
+
+      const document = buildJsonApi(EntitySearchResultDto, { forceDataArray: true });
+      await service.addFuzzySearchResults(document, "nurseries", term);
+      expect(namesIn(document)).toHaveLength(10);
     });
   });
 });

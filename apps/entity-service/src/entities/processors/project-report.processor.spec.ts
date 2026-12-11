@@ -10,6 +10,7 @@ import {
   ProjectFactory,
   ProjectReportFactory,
   ProjectUserFactory,
+  UserFactory,
   TrackingFactory,
   TreeSpeciesFactory
 } from "@terramatch-microservices/database/factories";
@@ -21,7 +22,7 @@ import { buildJsonApi } from "@terramatch-microservices/common/util";
 import { ProjectReportLightDto } from "../dto/project-report.dto";
 import { expectExportAllFiltersManaged, expectExportAllFiltersOwn, mockEntityService } from "./entity.processor.spec";
 import { CsvExportService } from "@terramatch-microservices/common/export/csv-export.service";
-import { setMockedPermissions } from "@terramatch-microservices/common/util/testing";
+import { mockContextForUser, setMockedPermissions } from "@terramatch-microservices/common/util/testing";
 import { TestingModule } from "@nestjs/testing";
 import { Response } from "express";
 import { InternalServerErrorException, NotFoundException } from "@nestjs/common";
@@ -41,6 +42,10 @@ describe("ProjectReportProcessor", () => {
 
     module = await mockEntityService();
     processor = module.get(EntitiesService).createEntityProcessor("projectReports") as ProjectReportProcessor;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   describe("findMany", () => {
@@ -724,6 +729,78 @@ describe("ProjectReportProcessor", () => {
         expect.any(Function),
         undefined
       );
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create({ frameworkKey: "hbf" });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Zephyr Mine" });
+      const other = await ProjectFactory.create({ frameworkKey: "hbf" });
+      await ProjectReportFactory.create({ projectId: other.id, frameworkKey: "hbf", title: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names of the reports' projects", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({
+        name: "Zephyr Project",
+        organisationId: organisation.id,
+        frameworkKey: "hbf"
+      });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Report A" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("zephyr project")).toEqual(["Zephyr Project"]);
+      expect(await names("zephyr org")).toEqual(["Zephyr Org"]);
+    });
+
+    it("returns the reports in the user's frameworks containing the search", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create();
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Zephyr Report" });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "ppc", title: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Report"]);
+    });
+
+    it("returns only the reports of the user's projects for manage-own", async () => {
+      const user = await UserFactory.create();
+      const mine = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: user.id, projectId: mine.id });
+      await ProjectReportFactory.create({ projectId: mine.id, title: "Zephyr Mine" });
+      const theirs = await ProjectFactory.create();
+      await ProjectReportFactory.create({ projectId: theirs.id, title: "Zephyr Theirs" });
+      mockContextForUser(user, "manage-own");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("returns only the reports of the projects the user manages for projects-manage", async () => {
+      const user = await UserFactory.create();
+      const managed = await ProjectFactory.create();
+      await ProjectUserFactory.create({ userId: user.id, projectId: managed.id, isManaging: true });
+      await ProjectReportFactory.create({ projectId: managed.id, title: "Zephyr Managed" });
+      const unmanaged = await ProjectFactory.create();
+      await ProjectReportFactory.create({ projectId: unmanaged.id, title: "Zephyr Unmanaged" });
+      mockContextForUser(user, "projects-manage");
+
+      const matches = await processor.fuzzySearchMatches("zephyr");
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Managed"]);
+    });
+
+    it("returns nothing when no permission scopes the search", async () => {
+      const project = await ProjectFactory.create();
+      await ProjectReportFactory.create({ projectId: project.id, title: "Zephyr Report" });
+      setMockedPermissions();
+
+      expect(await processor.fuzzySearchMatches("zephyr")).toEqual([]);
     });
   });
 });

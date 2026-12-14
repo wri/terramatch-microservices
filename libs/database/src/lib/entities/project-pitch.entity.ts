@@ -506,7 +506,7 @@ export class ProjectPitch extends Model<InferAttributes<ProjectPitch>, InferCrea
 
   @AllowNull
   @JsonColumn()
-  declare barriersProjectActivity: string | null;
+  declare barriersProjectActivity: string[] | null;
 
   @AllowNull
   @Column(TEXT)

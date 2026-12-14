@@ -196,6 +196,18 @@ describe("SrpReportProcessor", () => {
       expect(result.id).toBe(uuid);
       expect(result.dto).toBeDefined();
     });
+
+    it("should include the project cohort", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const { uuid } = await SrpReportFactory.create({ projectId: project.id });
+      const srpReport = await processor.findOne(uuid);
+      if (srpReport == null) {
+        throw new Error("SrpReport not found");
+      }
+
+      const { dto } = await processor.getFullDto(srpReport);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
   });
 
   describe("getLightDto", () => {

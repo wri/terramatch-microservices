@@ -175,6 +175,10 @@ export class SrpReport extends Model<InferAttributes<SrpReport>, InferCreationAt
     return this.project?.uuid;
   }
 
+  get cohort() {
+    return this.project?.cohort;
+  }
+
   get projectStatus() {
     return this.project?.status;
   }

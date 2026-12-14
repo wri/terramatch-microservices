@@ -387,6 +387,14 @@ describe("ProjectReportProcessor", () => {
       });
     });
 
+    it("should include the project cohort in ProjectReportFullDto", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const { uuid } = await ProjectReportFactory.create({ projectId: project.id });
+
+      const { dto } = await processor.getFullDto((await processor.findOne(uuid))!);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
+
     it("should include calculated fields in ProjectReportFullDto completion Completed", async () => {
       const project = await ProjectFactory.create();
 

@@ -416,6 +416,15 @@ describe("NurseryReportProcessor", () => {
       });
     });
 
+    it("should include the project cohort in NurseryReportFullDto", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const nursery = await NurseryFactory.create({ projectId: project.id });
+      const { uuid } = await NurseryReportFactory.create({ nurseryId: nursery.id });
+
+      const { dto } = await processor.getFullDto((await processor.findOne(uuid))!);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
+
     it("should include calculated fields in NurseryReportFullDto", async () => {
       const project = await ProjectFactory.create();
       const nursery = await NurseryFactory.create({ projectId: project.id });

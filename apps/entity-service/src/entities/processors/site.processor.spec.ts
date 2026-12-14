@@ -401,6 +401,14 @@ describe("SiteProcessor", () => {
       });
     });
 
+    it("should include the project cohort in SiteFullDto", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const { uuid } = await SiteFactory.create({ projectId: project.id });
+
+      const { dto } = await processor.getFullDto((await processor.findOne(uuid))!);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
+
     it("should include landTenureApproach in SiteFullDto when set", async () => {
       const project = await ProjectFactory.create();
       const { uuid } = await SiteFactory.create({

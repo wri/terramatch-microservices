@@ -348,6 +348,10 @@ export class ProjectReport extends Model<InferAttributes<ProjectReport>, InferCr
     return this.project?.uuid;
   }
 
+  get cohort() {
+    return this.project?.cohort;
+  }
+
   get projectExportId(): number | undefined {
     return this.project?.exportId;
   }

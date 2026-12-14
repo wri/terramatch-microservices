@@ -204,6 +204,10 @@ export class Site extends Model<InferAttributes<Site>, InferCreationAttributes<S
     return this.project?.uuid;
   }
 
+  get cohort() {
+    return this.project?.cohort;
+  }
+
   get projectExportId(): number | undefined {
     return this.project?.exportId;
   }

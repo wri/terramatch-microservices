@@ -200,6 +200,10 @@ export class Nursery extends Model<InferAttributes<Nursery>, InferCreationAttrib
     return this.project?.uuid;
   }
 
+  get cohort() {
+    return this.project?.cohort;
+  }
+
   get projectExportId(): number | undefined {
     return this.project?.exportId;
   }

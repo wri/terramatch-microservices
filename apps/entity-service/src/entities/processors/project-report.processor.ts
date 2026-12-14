@@ -171,7 +171,7 @@ export class ProjectReportProcessor extends ReportProcessor<
       include: [
         {
           association: "project",
-          attributes: ["uuid", "name", "country"],
+          attributes: ["uuid", "name", "country", "cohort"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "user", attributes: ["uuid", "firstName", "lastName"] },

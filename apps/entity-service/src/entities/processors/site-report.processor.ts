@@ -202,7 +202,7 @@ export class SiteReportProcessor extends ReportProcessor<
           include: [
             {
               association: "project",
-              attributes: ["id", "uuid", "name"],
+              attributes: ["id", "uuid", "name", "cohort"],
               include: [{ association: "organisation", attributes: ["uuid", "name"] }]
             }
           ]

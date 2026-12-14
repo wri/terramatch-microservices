@@ -173,6 +173,10 @@ export class NurseryReport extends Model<InferAttributes<NurseryReport>, InferCr
     return this.nursery?.project?.uuid;
   }
 
+  get cohort() {
+    return this.nursery?.project?.cohort;
+  }
+
   get projectExportId(): number | undefined {
     return this.nursery?.project?.exportId;
   }

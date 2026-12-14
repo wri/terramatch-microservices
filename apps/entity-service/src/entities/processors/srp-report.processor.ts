@@ -138,7 +138,7 @@ export class SrpReportProcessor extends ReportProcessor<
       include: [
         {
           association: "project",
-          attributes: ["id", "uuid", "name", "country", "status"],
+          attributes: ["id", "uuid", "name", "country", "status", "cohort"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "task", attributes: ["uuid"] },

@@ -398,6 +398,14 @@ describe("NurseryProcessor", () => {
         projectUuid: project.uuid
       });
     });
+
+    it("should include the project cohort in NurseryFullDto", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const { uuid } = await NurseryFactory.create({ projectId: project.id });
+
+      const { dto } = await processor.getFullDto((await processor.findOne(uuid))!);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
   });
 
   describe("delete", () => {

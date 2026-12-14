@@ -104,6 +104,9 @@ export class ProjectReportFullDto extends ProjectReportLightDto {
     populateDto<ProjectReportFullDto, ProjectReport>(this, projectReport, { lightResource: false, ...props });
   }
 
+  @ApiProperty({ nullable: true, type: String, description: "The cohort of the associated project" })
+  cohort: string | null;
+
   @ApiProperty({ nullable: true, type: String, isArray: true })
   feedbackFields: string[] | null;
 

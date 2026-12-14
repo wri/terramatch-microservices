@@ -147,6 +147,9 @@ export class SiteReportFullDto extends SiteReportLightDto {
     populateDto<SiteReportFullDto, SiteReport>(this, siteReport, { lightResource: false, ...props });
   }
 
+  @ApiProperty({ nullable: true, type: String, description: "The cohort of the associated project" })
+  cohort: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   projectReportTitle: string | null;
 

@@ -156,7 +156,7 @@ export class NurseryProcessor extends EntityProcessor<
       include: [
         {
           association: "project",
-          attributes: ["uuid", "name"],
+          attributes: ["uuid", "name", "cohort"],
           include: [{ association: "organisation", attributes: ["name", "uuid"] }]
         }
       ]

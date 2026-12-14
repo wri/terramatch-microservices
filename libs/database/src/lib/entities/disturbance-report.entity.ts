@@ -155,6 +155,10 @@ export class DisturbanceReport extends Model<
     return this.project?.uuid;
   }
 
+  get cohort() {
+    return this.project?.cohort;
+  }
+
   get organisationName() {
     return this.project?.organisationName ?? undefined;
   }

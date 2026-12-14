@@ -235,6 +235,18 @@ describe("DisturbanceReportProcessor", () => {
       expect(result.dto.intensity).toBeNull();
       expect(result.dto.disturbanceStartDate).toBeNull();
     });
+
+    it("should include the project cohort", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const { uuid } = await DisturbanceReportFactory.create({ projectId: project.id });
+      const disturbanceReport = await processor.findOne(uuid);
+      if (disturbanceReport == null) {
+        throw new Error("DisturbanceReport not found");
+      }
+
+      const { dto } = await processor.getFullDto(disturbanceReport);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
   });
 
   describe("getLightDto", () => {

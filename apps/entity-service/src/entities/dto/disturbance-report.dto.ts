@@ -106,6 +106,9 @@ export class DisturbanceReportFullDto extends DisturbanceReportLightDto {
     }
   }
 
+  @ApiProperty({ nullable: true, type: String, description: "The cohort of the associated project" })
+  cohort: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   title: string | null;
 

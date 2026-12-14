@@ -109,6 +109,9 @@ export class SiteFullDto extends SiteLightDto {
     populateDto<SiteLightDto, Site>(this, site, { lightResource: false, ...props });
   }
 
+  @ApiProperty({ nullable: true, type: String, description: "The cohort of the associated project" })
+  cohort: string | null;
+
   @ApiProperty({
     description: "When true, report generation is paused for this site. Independent of project archival."
   })

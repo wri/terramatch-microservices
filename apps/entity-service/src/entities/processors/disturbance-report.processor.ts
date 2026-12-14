@@ -265,7 +265,7 @@ export class DisturbanceReportProcessor extends ReportProcessor<
       include: [
         {
           association: "project",
-          attributes: ["id", "uuid", "name", "country"],
+          attributes: ["id", "uuid", "name", "country", "cohort"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "createdByUser", attributes: ["id", "uuid", "firstName", "lastName"] }

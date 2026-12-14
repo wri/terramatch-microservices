@@ -115,7 +115,7 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       include: [
         {
           association: "project",
-          attributes: ["uuid", "name", "country", "survivalRate", "directSeedingSurvivalRate"],
+          attributes: ["uuid", "name", "country", "survivalRate", "directSeedingSurvivalRate", "cohort"],
           include: [{ association: "organisation", attributes: ["name", "uuid"] }]
         }
       ]

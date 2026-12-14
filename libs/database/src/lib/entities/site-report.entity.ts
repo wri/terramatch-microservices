@@ -265,6 +265,10 @@ export class SiteReport extends Model<InferAttributes<SiteReport>, InferCreation
     return this.site?.project?.uuid;
   }
 
+  get cohort() {
+    return this.site?.project?.cohort;
+  }
+
   get projectExportId(): number | undefined {
     return this.site?.project?.exportId;
   }

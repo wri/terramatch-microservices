@@ -419,6 +419,15 @@ describe("SiteReportProcessor", () => {
       });
     });
 
+    it("should include the project cohort in SiteReportFullDto", async () => {
+      const project = await ProjectFactory.create({ cohort: "terrafund-landscapes" });
+      const site = await SiteFactory.create({ projectId: project.id });
+      const { uuid } = await SiteReportFactory.create({ siteId: site.id });
+
+      const { dto } = await processor.getFullDto((await processor.findOne(uuid))!);
+      expect(dto.cohort).toBe("terrafund-landscapes");
+    });
+
     it("should include calculated fields in SiteReportFullDto completion Completed", async () => {
       const project = await ProjectFactory.create();
       const site = await SiteFactory.create({ projectId: project.id });

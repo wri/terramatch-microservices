@@ -9,6 +9,8 @@ import { JsonApiDto } from "@terramatch-microservices/common/decorators";
 import { populateDto } from "@terramatch-microservices/common/dto/json-api-attributes";
 import { Project, ResearchTreeCount } from "@terramatch-microservices/database/entities";
 import {
+  PROJECT_PHASES,
+  ProjectPhase,
   VERIFICATION_METHODS,
   VerificationMethod
 } from "@terramatch-microservices/database/constants/research-tree-count";
@@ -40,6 +42,9 @@ export class ResearchTreeCountDto {
 
   @ApiProperty({ nullable: true, type: Number })
   lowerBounds: number | null;
+
+  @ApiProperty({ nullable: true, enum: PROJECT_PHASES })
+  projectPhase: ProjectPhase | null;
 
   @ApiProperty()
   createdAt: Date;
@@ -77,6 +82,11 @@ export class UpdateResearchTreeCountAttributes {
   @IsInt()
   @ApiProperty({ required: false, nullable: true, type: Number, description: "Send null to clear the value" })
   lowerBounds?: number | null;
+
+  @IsOptional()
+  @IsIn(PROJECT_PHASES)
+  @ApiProperty({ required: false, nullable: true, enum: PROJECT_PHASES, description: "Send null to clear the value" })
+  projectPhase?: ProjectPhase | null;
 }
 
 export class CreateResearchTreeCountAttributes {
@@ -107,6 +117,11 @@ export class CreateResearchTreeCountAttributes {
   @IsInt()
   @ApiProperty({ required: false })
   lowerBounds?: number;
+
+  @IsOptional()
+  @IsIn(PROJECT_PHASES)
+  @ApiProperty({ required: false, enum: PROJECT_PHASES })
+  projectPhase?: ProjectPhase;
 }
 
 export class CreateResearchTreeCountBody extends JsonApiBodyDto(

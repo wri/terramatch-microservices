@@ -5,6 +5,7 @@ import {
   Media,
   User
 } from "@terramatch-microservices/database/entities";
+import { formFrameworkKey } from "./form-framework-key";
 import { ExportAllOptions, FuzzySearchMatch, matchingFuzzyNames, ReportProcessor } from "./entity-processor";
 import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { EntityQueryDto } from "../dto/entity-query.dto";
@@ -222,6 +223,7 @@ export class FinancialReportProcessor extends ReportProcessor<
     const financialIndicatorsWithMedia = await this.getFinancialIndicatorsWithMedia(financialReport);
     const reportTitle = await this.getReportTitle(financialReport);
     const dto = new FinancialReportFullDto(financialReport, {
+      analyticsFrameworkKey: financialReport.frameworkKey ?? (await formFrameworkKey(financialReport)),
       ...(await this.getFeedback(financialReport)),
       fundingTypes,
       financialCollection: financialIndicatorsWithMedia,

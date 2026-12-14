@@ -187,6 +187,19 @@ describe("DisturbanceReportProcessor", () => {
   });
 
   describe("getFullDto", () => {
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await DisturbanceReportFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected DisturbanceReport");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should return full DTO with entries and extracted fields", async () => {
       const project = await ProjectFactory.create();
       const disturbanceReport = await DisturbanceReportFactory.create({ projectId: project.id });
@@ -469,12 +482,13 @@ describe("DisturbanceReportProcessor", () => {
 
   describe("create", () => {
     it("creates a disturbance report with started status", async () => {
-      const project = await ProjectFactory.create();
+      const project = await ProjectFactory.create({ cohort: "terrafund-cohort-2" });
       setMockedPermissions(`framework-${project.frameworkKey}`);
 
       const report = await processor.create({ parentUuid: project.uuid });
 
       expect(report.projectId).toBe(project.id);
+      expect((await processor.getFullDto(report)).dto.cohort).toBe(project.cohort);
       expect(report.status).toBe("draft");
       expect(report.status).not.toBe("due");
     });

@@ -243,6 +243,23 @@ describe("FinancialReportProcessor", () => {
   });
 
   describe("getFullDto", () => {
+    it("recovers the analytics framework from the matching financial form", async () => {
+      const organisation = await OrganisationFactory.create({ type: "non-profit-organization" });
+      const report = await FinancialReportFactory.org(organisation).create({ frameworkKey: null });
+      const form = await EntityFormFactory.for(report).create({
+        type: "financial-report",
+        title: "Non-profit report",
+        frameworkKey: "ppc"
+      });
+      try {
+        const entity = await processor.findOne(report.uuid);
+        if (entity == null) throw new Error("Expected FinancialReport");
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("analyticsFrameworkKey", "ppc");
+      } finally {
+        await form.destroy();
+      }
+    });
+
     it("should return full DTO with funding types and financial indicators", async () => {
       const organisation = await OrganisationFactory.create();
       const financialReport = await FinancialReportFactory.org(organisation).create();

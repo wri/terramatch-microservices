@@ -336,6 +336,19 @@ describe("ProjectReportProcessor", () => {
   });
 
   describe("getFullDto / getLightDto", () => {
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await ProjectReportFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected ProjectReport");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should serialize a Project Report as a light resource (ProjectReportLightDto)", async () => {
       const { uuid } = await ProjectReportFactory.create();
       const projectReport = await processor.findOne(uuid);

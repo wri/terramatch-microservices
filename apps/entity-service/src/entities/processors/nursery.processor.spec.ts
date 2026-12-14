@@ -371,6 +371,19 @@ describe("NurseryProcessor", () => {
   });
 
   describe("Should properly map the nursery data into its respective DTOs", () => {
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await NurseryFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected Nursery");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should return a light resource representation of the nursery in NurseryLightDto", async () => {
       const { uuid } = await NurseryFactory.create();
       const nursery = await processor.findOne(uuid);

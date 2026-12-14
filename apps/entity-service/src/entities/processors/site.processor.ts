@@ -115,7 +115,15 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
       include: [
         {
           association: "project",
-          attributes: ["uuid", "name", "country", "survivalRate", "directSeedingSurvivalRate"],
+          attributes: [
+            "uuid",
+            "name",
+            "country",
+            "survivalRate",
+            "directSeedingSurvivalRate",
+            "cohort",
+            "frameworkKey"
+          ],
           include: [{ association: "organisation", attributes: ["name", "uuid"] }]
         }
       ]
@@ -375,7 +383,7 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     const parentProject =
       site.project ??
       (await Project.findByPk(site.projectId, {
-        attributes: ["survivalRate", "directSeedingSurvivalRate"]
+        attributes: ["survivalRate", "directSeedingSurvivalRate", "cohort", "frameworkKey"]
       }));
     const treesRestoredPpc =
       regeneratedTreesCount +
@@ -388,6 +396,8 @@ export class SiteProcessor extends EntityProcessor<Site, SiteLightDto, SiteFullD
     const lastReportSurvivalRate = await this.getLastReportSurvivalRate(site.id);
 
     const dto = new SiteFullDto(site, {
+      analyticsFrameworkKey: site.frameworkKey ?? parentProject?.frameworkKey ?? null,
+      cohort: parentProject?.cohort ?? null,
       ...(await this.getFeedback(site)),
 
       totalHectaresRestoredSum,

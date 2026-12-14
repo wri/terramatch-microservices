@@ -63,7 +63,8 @@ describe("ResearchTreeCountsService", () => {
           reportedCount: treeCount.reportedCount,
           treeCountAdj: treeCount.treeCountAdj,
           upperBounds: treeCount.upperBounds,
-          lowerBounds: treeCount.lowerBounds
+          lowerBounds: treeCount.lowerBounds,
+          projectPhase: treeCount.projectPhase
         });
       }
     });
@@ -184,7 +185,8 @@ describe("ResearchTreeCountsService", () => {
       reportedCount: 1000,
       treeCountAdj: 900,
       upperBounds: 950,
-      lowerBounds: 850
+      lowerBounds: 850,
+      projectPhase: "early-insights"
     });
 
     it("creates the tree count for the project", async () => {
@@ -198,9 +200,9 @@ describe("ResearchTreeCountsService", () => {
       expect(stored).toMatchObject({ ...omit(attributes(project.uuid), "projectUuid"), projectId: project.id });
     });
 
-    it("creates the tree count without any counts", async () => {
+    it("creates the tree count without any counts or project phase", async () => {
       const project = await ProjectFactory.create();
-      const counts = ["reportedCount", "treeCountAdj", "upperBounds", "lowerBounds"] as const;
+      const counts = ["reportedCount", "treeCountAdj", "upperBounds", "lowerBounds", "projectPhase"] as const;
 
       await service.create(omit(attributes(project.uuid), counts));
 
@@ -249,6 +251,16 @@ describe("ResearchTreeCountsService", () => {
       expect(original.projectId).toBe(project.id);
     });
 
+    it("updates the project phase", async () => {
+      const project = await ProjectFactory.create();
+      const original = await ResearchTreeCountFactory.create({ projectId: project.id, projectPhase: "baseline" });
+
+      await service.update(await service.findByProjectUuid(project.uuid), { projectPhase: "endline" });
+
+      await original.reload();
+      expect(original.projectPhase).toBe("endline");
+    });
+
     it("clears the counts when null is provided", async () => {
       const project = await ProjectFactory.create();
       const original = await ResearchTreeCountFactory.create({ projectId: project.id });
@@ -257,11 +269,18 @@ describe("ResearchTreeCountsService", () => {
         reportedCount: null,
         treeCountAdj: null,
         upperBounds: null,
-        lowerBounds: null
+        lowerBounds: null,
+        projectPhase: null
       });
 
       await original.reload();
-      expect(original).toMatchObject({ reportedCount: null, treeCountAdj: null, upperBounds: null, lowerBounds: null });
+      expect(original).toMatchObject({
+        reportedCount: null,
+        treeCountAdj: null,
+        upperBounds: null,
+        lowerBounds: null,
+        projectPhase: null
+      });
     });
   });
 

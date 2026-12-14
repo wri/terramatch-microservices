@@ -3,6 +3,7 @@ import { BadRequestException } from "@nestjs/common";
 import { GeometryFileProcessingService } from "./geometry-file-processing.service";
 import * as fs from "fs";
 import * as path from "path";
+import AdmZip = require("adm-zip");
 
 jest.mock("@tmcw/togeojson", () => {
   const actual = jest.requireActual("@tmcw/togeojson");
@@ -338,6 +339,52 @@ describe("GeometryFileProcessingService", () => {
       } as Express.Multer.File;
 
       await expect(service.parseGeometryFile(file)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe("Shapefile encoding", () => {
+    const UTF8_NAME = "Forêt Ñandú Mũtahi";
+    const WINDOWS_1252_NAME = "Forêt Ñandú";
+
+    // Rebuilds the fixture zip with the first record's poly_nam field replaced by the given raw bytes.
+    const buildShapefileFile = (polyName: Buffer, cpg?: string) => {
+      const fixture = new AdmZip(fs.readFileSync(path.join(__dirname, "test-shapefile.zip")));
+      const zip = new AdmZip();
+      for (const entry of fixture.getEntries()) {
+        const data = entry.getData();
+        if (entry.entryName.endsWith(".dbf")) {
+          const nameOffset = data.readUInt16LE(8) + 1;
+          data.fill(" ", nameOffset, nameOffset + 254);
+          polyName.copy(data, nameOffset);
+        }
+        zip.addFile(entry.entryName, data);
+      }
+      if (cpg != null) {
+        zip.addFile("POLYGON.cpg", Buffer.from(cpg));
+      }
+      return {
+        originalname: "encoding.zip",
+        mimetype: "application/zip",
+        buffer: zip.toBuffer()
+      } as Express.Multer.File;
+    };
+
+    it.each([
+      ["UTF-8 with a .cpg", Buffer.from(UTF8_NAME, "utf-8"), "UTF-8", UTF8_NAME],
+      ["UTF-8 without a .cpg", Buffer.from(UTF8_NAME, "utf-8"), undefined, UTF8_NAME],
+      ["UTF-8 with an unknown .cpg", Buffer.from(UTF8_NAME, "utf-8"), "System", UTF8_NAME],
+      ["Windows-1252 with a .cpg", Buffer.from(WINDOWS_1252_NAME, "latin1"), "windows-1252", WINDOWS_1252_NAME],
+      ["Windows-1252 without a .cpg", Buffer.from(WINDOWS_1252_NAME, "latin1"), undefined, WINDOWS_1252_NAME]
+    ])("should read %s", async (_, polyName, cpg, expected) => {
+      const result = await service.parseGeometryFile(buildShapefileFile(polyName, cpg));
+
+      expect(result.features[0].properties?.poly_nam).toBe(expected);
+    });
+
+    it("should use the .cpg encoding over UTF-8 detection", async () => {
+      const result = await service.parseGeometryFile(buildShapefileFile(Buffer.from("é", "utf-8"), "windows-1252"));
+
+      expect(result.features[0].properties?.poly_nam).toBe("Ã©");
     });
   });
 });

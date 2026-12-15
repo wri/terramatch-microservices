@@ -65,8 +65,9 @@ export class SequelizeConfigService implements SequelizeOptionsFactory {
       database: this.configService.get<string>("DB_DATABASE"),
       // With replication, Sequelize sends SELECTs outside a transaction to the read pool and
       // everything else to the write pool. Both inherit the connection settings above, so the
-      // replica only needs its host.
-      replication: useReadReplica ? { read: [{ host: readHost }], write: {} } : undefined,
+      // replica only needs its host. Without it, this must be false (Sequelize's default), not
+      // undefined: the first connection reads `replication.write`, which throws on undefined.
+      replication: useReadReplica ? { read: [{ host: readHost }], write: {} } : false,
       synchronize: false,
       models: Object.values(Entities),
       hooks: SEQUELIZE_GLOBAL_HOOKS,

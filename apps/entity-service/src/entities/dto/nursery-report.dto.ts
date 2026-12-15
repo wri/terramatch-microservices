@@ -135,6 +135,16 @@ export class NurseryReportFullDto extends NurseryReportLightDto {
     populateDto<NurseryReportFullDto, NurseryReport>(this, nurseryReport, { lightResource: false, ...props });
   }
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: "Framework key for analytics resolved from the entity, project or matching form"
+  })
+  analyticsFrameworkKey: string | null;
+
+  @ApiProperty({ nullable: true, type: String, description: "The cohort of the associated project" })
+  cohort: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   projectReportTitle: string | null;
 

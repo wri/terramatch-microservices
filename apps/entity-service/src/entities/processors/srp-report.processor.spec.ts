@@ -183,6 +183,27 @@ describe("SrpReportProcessor", () => {
   });
 
   describe("getFullDto", () => {
+    it("uses the parent project framework when the SRP report has no key", async () => {
+      const project = await ProjectFactory.create({ frameworkKey: "ppc" });
+      const { uuid } = await SrpReportFactory.create({ projectId: project.id, frameworkKey: null });
+      const entity = await processor.findOne(uuid);
+      if (entity == null) throw new Error("Expected SrpReport");
+      expect((await processor.getFullDto(entity)).dto).toHaveProperty("analyticsFrameworkKey", "ppc");
+    });
+
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await SrpReportFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected SrpReport");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should return full DTO with entries and extracted fields", async () => {
       const project = await ProjectFactory.create();
       const { uuid } = await SrpReportFactory.create({ projectId: project.id });

@@ -64,6 +64,7 @@ import { renameOrganisationUserToJoinRequests } from "./202610281200-rename-orga
 import { widenFrameworkKeyColumns } from "./202611041200-widen-framework-key-columns";
 import { addOrganisationAnswers } from "./202611121200-add-organisation-answers";
 import { makeRsTreeCountCountsNullable } from "./202611131200-make-rs-tree-count-counts-nullable";
+import { addRsTreeCountProjectPhase } from "./202612141200-add-rs-tree-count-project-phase";
 
 export const migrations: RunnableMigration<QueryInterface>[] = [
   removeOrgConsortium,
@@ -129,5 +130,6 @@ export const migrations: RunnableMigration<QueryInterface>[] = [
   renameOrganisationUserToJoinRequests,
   widenFrameworkKeyColumns,
   addOrganisationAnswers,
-  makeRsTreeCountCountsNullable
+  makeRsTreeCountCountsNullable,
+  addRsTreeCountProjectPhase
 ];

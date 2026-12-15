@@ -10,7 +10,7 @@ import {
 } from "sequelize-typescript";
 import { BIGINT, CreationOptional, InferAttributes, InferCreationAttributes, INTEGER, STRING } from "sequelize";
 import { Project } from "./project.entity";
-import { VerificationMethod } from "../constants/research-tree-count";
+import { ProjectPhase, VerificationMethod } from "../constants/research-tree-count";
 
 @Table({
   tableName: "rs_tree_count",
@@ -53,4 +53,8 @@ export class ResearchTreeCount extends Model<
   @AllowNull
   @Column(INTEGER)
   declare lowerBounds: number | null;
+
+  @AllowNull
+  @Column(STRING)
+  declare projectPhase: ProjectPhase | null;
 }

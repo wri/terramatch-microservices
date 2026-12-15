@@ -195,6 +195,47 @@ describe("FieldCollector", () => {
     expect(project.plantingStartDate).toBeNull();
   });
 
+  it("stores a single value for a multi-choice JSON field as an array", async () => {
+    const project = await ProjectFactory.create({ level0Project: null });
+    const question = await FormQuestionFactory.section().create({
+      inputType: "select",
+      linkedFieldKey: "pro-level-0-project"
+    });
+
+    await collector.syncField(project, question, getField("pro-level-0-project"), { [question.uuid]: "IND" });
+    await project.save();
+    await project.reload();
+
+    expect(project.level0Project).toEqual(["IND"]);
+  });
+
+  it("leaves array and empty answers for a multi-choice JSON field unwrapped", async () => {
+    const project = await ProjectFactory.create({ level0Project: ["IND"] });
+    const question = await FormQuestionFactory.section().create({
+      inputType: "select",
+      linkedFieldKey: "pro-level-0-project"
+    });
+    const field = getField("pro-level-0-project");
+
+    await collector.syncField(project, question, field, { [question.uuid]: ["KEN", "UGA"] });
+    expect(project.level0Project).toEqual(["KEN", "UGA"]);
+
+    await collector.syncField(project, question, field, { [question.uuid]: "" });
+    expect(project.level0Project).toBeNull();
+  });
+
+  it("does not wrap multi-choice answers for a non-JSON column", async () => {
+    const project = await ProjectFactory.create();
+    const question = await FormQuestionFactory.section().create({
+      inputType: "select-image",
+      linkedFieldKey: "pro-sdgs-impacted"
+    });
+
+    await collector.syncField(project, question, getField("pro-sdgs-impacted"), { [question.uuid]: "sdg-1" });
+
+    expect(project.sdgsImpacted).toBe("sdg-1");
+  });
+
   it("normalizes planting status answers to completed", async () => {
     const report = await ProjectReportFactory.create({ plantingStatus: null });
     const question = await FormQuestionFactory.section().create({

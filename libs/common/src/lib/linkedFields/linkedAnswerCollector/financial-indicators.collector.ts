@@ -5,13 +5,36 @@ import { Dictionary, isEmpty, isString } from "lodash";
 import { EmbeddedFinancialIndicatorDto } from "../../dto/financial-indicator.dto";
 import { CreationAttributes, Op } from "sequelize";
 import { MediaService } from "../../media/media.service";
-import { FormModel } from "@terramatch-microservices/database/constants/entities";
+import { FormModel, FormModelType } from "@terramatch-microservices/database/constants/entities";
+import { LinkedRelation } from "@terramatch-microservices/database/constants/linked-fields";
+import { FINANCIAL_INDICATOR_GROUPS, isFinancialIndicatorGroup } from "@terramatch-microservices/database/constants";
+
+type FinancialIndicatorQuestion = {
+  modelType: FormModelType;
+  questionName: string;
+  // undefined means the question owns every collection (the legacy single financial indicators question).
+  collections?: readonly string[];
+};
+
+const getGroupCollections = (field: LinkedRelation) => {
+  if (field.collection == null) return undefined;
+  if (!isFinancialIndicatorGroup(field.collection)) {
+    throw new InternalServerErrorException(`Invalid financial indicators collection: ${field.collection}`);
+  }
+  return FINANCIAL_INDICATOR_GROUPS[field.collection];
+};
+
+const collectionWhere = (collections?: readonly string[]) =>
+  collections == null ? {} : { collection: { [Op.in]: collections } };
+
+const ownsCollection = (collections: readonly string[] | undefined, collection: string) =>
+  collections == null || collections.includes(collection);
 
 export function financialIndicatorsCollector(
   logger: LoggerService,
   mediaService: MediaService
 ): RelationResourceCollector {
-  const questions: Dictionary<string> = {};
+  const questions: Dictionary<FinancialIndicatorQuestion> = {};
 
   const orgInfo = (model: FormModel) => {
     const isOrg = model instanceof Organisation;
@@ -24,11 +47,12 @@ export function financialIndicatorsCollector(
   };
 
   return {
-    addField(_, modelType, questionName) {
-      if (questions[modelType] != null) {
-        logger.warn(`Duplicate field for financialIndicators on ${modelType}`);
+    addField(field, modelType, questionName) {
+      const key = `${modelType}:${field.collection ?? ""}`;
+      if (questions[key] != null) {
+        logger.warn(`Duplicate field for financialIndicators on ${key}`);
       }
-      questions[modelType] = questionName;
+      questions[key] = { modelType, questionName, collections: getGroupCollections(field) };
     },
 
     async collect(answers, models, { forExport }) {
@@ -37,7 +61,9 @@ export function financialIndicatorsCollector(
           "Only one of financialReports or organisations can be set for financialIndicators."
         );
       }
-      const modelType = Object.keys(models)[0];
+      const modelType = Object.keys(models)[0] as FormModelType;
+      const modelQuestions = Object.values(questions).filter(question => question.modelType === modelType);
+      if (modelQuestions.length === 0) return;
 
       const financialIndicators = await FinancialIndicator.findAll({
         where:
@@ -56,41 +82,55 @@ export function financialIndicatorsCollector(
           : await Media.for(financialIndicators).findAll({ where: { collectionName: "documentation" } });
       const createMediaDto = (media: Media) => mediaService.embeddedMediaDto(media);
 
-      answers[Object.values(questions)[0]] = forExport
-        ? financialIndicators.map(({ collection, amount, year }) => `${collection}:${amount}(${year})`)
-        : financialIndicators.map(financialIndicator => {
-            const documentationMedia = medias.filter(({ modelId }) => modelId === financialIndicator.id);
-            return new EmbeddedFinancialIndicatorDto(financialIndicator, {
-              startMonth:
-                financialIndicator.financialReport?.finStartMonth ??
-                financialIndicator.organisation?.finStartMonth ??
-                null,
-              currency:
-                financialIndicator.financialReport?.currency ?? financialIndicator.organisation?.currency ?? null,
-              documentation: documentationMedia.length === 0 ? [] : documentationMedia.map(createMediaDto)
+      for (const { questionName, collections } of modelQuestions) {
+        const questionIndicators = financialIndicators.filter(({ collection }) =>
+          ownsCollection(collections, collection)
+        );
+        answers[questionName] = forExport
+          ? questionIndicators.map(({ collection, amount, year }) => `${collection}:${amount}(${year})`)
+          : questionIndicators.map(financialIndicator => {
+              const documentationMedia = medias.filter(({ modelId }) => modelId === financialIndicator.id);
+              return new EmbeddedFinancialIndicatorDto(financialIndicator, {
+                startMonth:
+                  financialIndicator.financialReport?.finStartMonth ??
+                  financialIndicator.organisation?.finStartMonth ??
+                  null,
+                currency:
+                  financialIndicator.financialReport?.currency ?? financialIndicator.organisation?.currency ?? null,
+                documentation: documentationMedia.length === 0 ? [] : documentationMedia.map(createMediaDto)
+              });
             });
-          });
+      }
     },
 
-    async syncRelation(formModel, _, answer) {
+    async syncRelation(formModel, field, answer) {
       const { isOrg, orgId } = orgInfo(formModel);
       const model = formModel as Organisation | FinancialReport;
+      const collections = getGroupCollections(field);
       const scope = isOrg ? FinancialIndicator.organisation(orgId) : FinancialIndicator.financialReport(model.id);
-      if (answer == null || answer.length === 0) {
-        await scope.destroy();
+
+      // Only rows in the collections this question owns may be touched, so that other financial
+      // indicator questions on the same form keep their data.
+      const dtos = ((answer ?? []) as EmbeddedFinancialIndicatorDto[]).filter(dto => {
+        if (ownsCollection(collections, dto.collection)) return true;
+        logger.error("Answer has an invalid collection set, ignoring", { answer: dto, field });
+        return false;
+      });
+      if (dtos.length === 0) {
+        await scope.destroy({ where: collectionWhere(collections) });
         return;
       }
 
-      const dtos = answer as EmbeddedFinancialIndicatorDto[];
       const dtoUuids = dtos.map(({ uuid }) => uuid).filter(isString);
-      if (dtoUuids.length === 0) {
-        await scope.destroy();
-      } else {
-        await scope.destroy({ where: { uuid: { [Op.notIn]: dtoUuids } } });
-      }
+      await scope.destroy({
+        where: {
+          ...collectionWhere(collections),
+          ...(dtoUuids.length === 0 ? {} : { uuid: { [Op.notIn]: dtoUuids } })
+        }
+      });
 
       const toCreate: CreationAttributes<FinancialIndicator>[] = [];
-      const indicators = await scope.findAll();
+      const indicators = await scope.findAll({ where: collectionWhere(collections) });
       await Promise.all(
         dtos.map(async dto => {
           const existing = indicators.find(({ uuid }) => uuid === dto.uuid);

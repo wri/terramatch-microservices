@@ -20,13 +20,13 @@ import { MediaQueryDto } from "../dto/media-query.dto";
 import { MediaMapEntryDto } from "../dto/media-map-index.dto";
 import { EntitiesService } from "../entities.service";
 import { DocumentBuilder, getDtoType, getStableRequestQuery } from "@terramatch-microservices/common/util";
+import { uniq } from "lodash";
 import { col, fn, Includeable, Op, Sequelize, WhereOptions } from "sequelize";
 import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
 import { Literal } from "sequelize/types/utils";
 import { PaginatedQueryBuilder } from "@terramatch-microservices/common/util/paginated-query.builder";
 import { getBaseEntityByLaravelTypeAndId } from "./media-owner-processor";
 import type { AssociationDtoAdditionalProps } from "@terramatch-microservices/common/dto/association.dto";
-import { uniq } from "lodash";
 
 type QueryModelType = {
   modelType: string;
@@ -62,6 +62,7 @@ const getSiteUuidByMediaId = async (medias: Media[]) => {
 
   const siteUuidByMediaId = new Map<number, string>();
   for (const { id, modelType, modelId } of medias) {
+    if (modelType !== Site.LARAVEL_TYPE && modelType !== SiteReport.LARAVEL_TYPE) continue;
     const siteId = modelType === Site.LARAVEL_TYPE ? modelId : siteIdBySiteReportId.get(modelId);
     const siteUuid = siteId == null ? undefined : siteUuidBySiteId.get(siteId);
     if (siteUuid != null) siteUuidByMediaId.set(id, siteUuid);

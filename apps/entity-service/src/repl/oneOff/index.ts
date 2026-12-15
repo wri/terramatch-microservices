@@ -57,3 +57,4 @@ export { generateSrpReports } from "./2026-12-01-generateSrpReports";
 export { convertProfileImagePositionToRatio } from "./2026-12-02-convertProfileImagePositionToRatio";
 export { archiveTerrafundCohort1 } from "./2026-12-03-archiveTerrafundCohort1";
 export { migrateProjectStates } from "./2026-12-03-migrateProjectStates";
+export { migrateNonProfitBudgetToRevenue } from "./2026-12-15-migrateNonProfitBudgetToRevenue";

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { FeatureCollection, Geometry } from "geojson";
-import { CreationAttributes } from "sequelize";
+import { Attributes, CreationAttributes } from "sequelize";
 import { toKML } from "@placemarkio/tokml";
 import { AnrPlotGeometry, SitePolygon } from "@terramatch-microservices/database/entities";
 import {
@@ -99,8 +99,11 @@ export class AnrPlotGeometryService {
     return sitePolygon;
   }
 
-  async getPlot(sitePolygonId: number): Promise<AnrPlotGeometry | null> {
-    return AnrPlotGeometry.findOne({ where: { sitePolygonId } });
+  async getPlot(
+    sitePolygonId: number,
+    attributes?: (keyof Attributes<AnrPlotGeometry>)[]
+  ): Promise<AnrPlotGeometry | null> {
+    return AnrPlotGeometry.findOne({ where: { sitePolygonId }, attributes });
   }
 
   async requirePlot(sitePolygonId: number): Promise<AnrPlotGeometry> {

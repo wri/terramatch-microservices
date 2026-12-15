@@ -2,6 +2,7 @@ import {
   FieldInputType,
   isPropertyField,
   LinkedField,
+  PropertyLinkedField,
   VirtualLinkedFieldProps
 } from "@terramatch-microservices/database/constants/linked-fields";
 import { castArray, Dictionary, difference, isEmpty, isInteger, isString, uniq } from "lodash";
@@ -12,7 +13,7 @@ import { FieldResourceCollector } from "./index";
 import { InternalServerErrorException, LoggerService } from "@nestjs/common";
 import { isNotNull } from "@terramatch-microservices/database/types/array";
 import { mapLaravelTypes } from "./utils";
-import { WhereOptions } from "sequelize";
+import { JSON as JSON_TYPE, ModelStatic, WhereOptions } from "sequelize";
 import { BadRequestException } from "@nestjs/common/exceptions/bad-request.exception";
 import { DateTime } from "luxon";
 
@@ -39,6 +40,15 @@ function isCompletedPlantingAnswer(answer: unknown) {
 }
 
 const OPTIONS_TYPES: FieldInputType[] = ["select", "radio", "select-image"];
+
+/**
+ * True for multi-choice options fields that are stored in a JSON column. A single select value
+ * submitted for one of these must still be stored as an array.
+ */
+export const isJsonArrayField = (modelClass: ModelStatic<FormModel>, field: PropertyLinkedField<FormModel>) =>
+  field.multiChoice === true &&
+  OPTIONS_TYPES.includes(field.inputType) &&
+  modelClass.getAttributes()[field.property]?.type instanceof JSON_TYPE;
 
 const READABLE_MONTHS: Record<number, string> = {
   1: "January",
@@ -188,6 +198,11 @@ export function fieldCollector(logger: LoggerService): FieldResourceCollector {
           isCompletedPlantingAnswer(answer)
         ) {
           Object.assign(model, { plantingStatus: "completed", [property]: null });
+          return;
+        }
+
+        if (isJsonArrayField(model.constructor as ModelStatic<FormModel>, field)) {
+          Object.assign(model, { [property]: answer == null || answer === "" ? null : castArray(answer) });
           return;
         }
 

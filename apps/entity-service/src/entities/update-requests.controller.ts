@@ -61,10 +61,15 @@ export class UpdateRequestsController {
       // the update data on the base entity before updating the UpdateRequest.
       if (attributes.status === "approved") {
         getStateMachine(updateRequest, "status")?.validateTransition("approved");
+        const { updateRequestAnswers } = await this.formDataService.getUpdateRequestAnswers(
+          form,
+          { [entity]: model },
+          updateRequest
+        );
         await this.formDataService.updateModelFromForm(
           model,
           form,
-          updateRequest.content ?? {},
+          updateRequestAnswers,
           {},
           {
             preserveReportStatus: true
@@ -102,13 +107,18 @@ export class UpdateRequestsController {
     entity: ProcessableEntity,
     model: EntityModel
   ) {
+    const { entityAnswers, updateRequestAnswers } = await this.formDataService.getUpdateRequestAnswers(
+      form,
+      { [entity]: model },
+      updateRequest
+    );
     return document.addData(
       `${entity}|${model.uuid}`,
       populateDto<UpdateRequestDto>(new UpdateRequestDto(), {
         formUuid: form.uuid,
         status: updateRequest.status,
-        entityAnswers: await this.formDataService.getAnswers(form, { [entity]: model }),
-        updateRequestAnswers: updateRequest.content ?? {}
+        entityAnswers,
+        updateRequestAnswers
       })
     );
   }

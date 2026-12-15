@@ -154,7 +154,7 @@ export class AnrPlotGeometryController {
       atomically. Supported formats: GeoJSON (.geojson), KML (.kml), Shapefile (.zip).
       Feature properties must use camelCase only: plotId, areaM2, and optionally select
       (snake_case or other keys are rejected).
-      Admin only (polygons-manage permission required).`
+      Admin only.`
   })
   @UseInterceptors(FileInterceptor("file"))
   @JsonApiResponse(AnrPlotGeometryDto)
@@ -167,9 +167,17 @@ export class AnrPlotGeometryController {
     @Param("sitePolygonUuid") sitePolygonUuid: string,
     @UploadedFile() file: Express.Multer.File
   ) {
-    await this.policyService.authorize("create", AnrPlotGeometry);
-
     const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
+
+    const existingPlot = await this.anrPlotGeometryService.getPlot(sitePolygon.id, ["id", "sitePolygonId"]);
+    if (existingPlot != null) {
+      await this.policyService.authorize("update", existingPlot);
+    } else {
+      await this.policyService.authorize(
+        "create",
+        AnrPlotGeometry.build({ sitePolygonId: sitePolygon.id, geojson: {} })
+      );
+    }
 
     const featureCollection = await this.geometryFileProcessingService.parseGeometryFile(file);
 
@@ -197,11 +205,11 @@ export class AnrPlotGeometryController {
   @ExceptionResponse(NotFoundException, { description: "No plot geometry found for this polygon." })
   @ExceptionResponse(BadRequestException, { description: "Site polygon is not eligible for ANR monitoring plots." })
   async deletePlotGeometry(@Param("sitePolygonUuid") sitePolygonUuid: string) {
-    await this.policyService.authorize("delete", AnrPlotGeometry);
-
     const sitePolygon = await this.anrPlotGeometryService.requireSitePolygonEligibleForAnrPlots(sitePolygonUuid);
 
-    await this.anrPlotGeometryService.requirePlot(sitePolygon.id);
+    const plot = await this.anrPlotGeometryService.requirePlot(sitePolygon.id);
+
+    await this.policyService.authorize("delete", plot);
 
     await this.anrPlotGeometryService.deletePlot(sitePolygon.id);
 

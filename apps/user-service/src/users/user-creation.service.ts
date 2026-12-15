@@ -47,6 +47,10 @@ export class UserCreationService {
   }
 
   private async unauthenticatedUserCreateProcess(request: UserCreateAttributes): Promise<User> {
+    const errors = await validate(plainToInstance(UserCreateAttributes, request));
+    if (errors.length > 0) {
+      throw new BadRequestException(errors);
+    }
     if (request.token != null) {
       return this.completeInviteSignup(request);
     }
@@ -54,11 +58,6 @@ export class UserCreationService {
   }
 
   private async signUpProcess(request: UserCreateAttributes): Promise<User> {
-    const dto = plainToInstance(UserCreateAttributes, request);
-    const errors = await validate(dto);
-    if (errors.length > 0) {
-      throw new BadRequestException(errors);
-    }
     const userExists = (await User.count({ where: { emailAddress: request.emailAddress } })) !== 0;
     if (userExists) {
       throw new UnprocessableEntityException("User already exists");

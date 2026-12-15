@@ -21,7 +21,7 @@ import {
   TreeSpecies,
   User
 } from "@terramatch-microservices/database/entities";
-import { difference, Dictionary, groupBy, mapKeys, sumBy } from "lodash";
+import { difference, Dictionary, groupBy, mapKeys, sumBy, uniq } from "lodash";
 import { Attributes, col, CreationAttributes, fn, Op, Sequelize, WhereOptions } from "sequelize";
 import { ANRDto, ProjectApplicationDto, ProjectFullDto, ProjectLightDto, ProjectMedia } from "../dto/project.dto";
 import { EntityQueryDto } from "../dto/entity-query.dto";
@@ -70,19 +70,21 @@ import {
   PLANTING_STATUS_NOT_AVAILABLE,
   PlantingStatusFilter,
   ProjectMetaDto,
+  ProjectMetaFilterOptionsDto,
   ProjectsMetaQueryDto
 } from "../dto/project-meta.dto";
 import { SiteProcessor } from "./site.processor";
 import { TrackingType } from "@terramatch-microservices/database/types/tracking";
 import { ModelCtor } from "sequelize-typescript";
 import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
+import { isNotNull } from "@terramatch-microservices/database/types/array";
 import {
   filteredProjectsSubquery,
   filteredReportsSubquery,
   REPORT_FILTER_MODELS,
   ReportFilter
 } from "../report-filters";
-import { ENTITY_NEEDS_ACTION_WHERE, entityNeedsAction } from "../entity-needs-action";
+import { entityNeedsAction, entityNeedsActionWhere } from "../entity-needs-action";
 
 const PROJECT_QA_STATUS_FIELDS = Object.keys(PROJECT_QA_STATUS_FIELD_AUDIT_TYPE) as ProjectQaStatusField[];
 
@@ -270,7 +272,23 @@ export class ProjectProcessor extends EntityProcessor<
       .attributes(["uuid", "name"])
       .where(accessWhere);
     const projects = await builder.execute(search);
-    return projects.map(project => ({ uuid: project.uuid, name: project.name }));
+
+    // The My Projects search also matches the organisation names, so their names are suggested too.
+    const organisationIds = (
+      await Project.findAll({ attributes: ["organisationId"], where: accessWhere, group: ["organisationId"] })
+    )
+      .map(({ organisationId }) => organisationId)
+      .filter(isNotNull);
+    const organisations =
+      organisationIds.length === 0
+        ? []
+        : await new FuzzySearchQueryBuilder(Organisation, "name")
+            .matchAnywhere()
+            .attributes(["uuid", "name"])
+            .where({ id: { [Op.in]: organisationIds } })
+            .execute(search);
+
+    return [...projects, ...organisations].map(({ uuid, name }) => ({ uuid, name }));
   }
 
   /** Limits a fuzzy search to the projects the current user may read, based on their permissions. */
@@ -472,11 +490,15 @@ export class ProjectProcessor extends EntityProcessor<
 
   private nurseriesMetaWhere(query: NurseriesMetaQueryDto): WhereOptions {
     const clauses: WhereOptions[] = [...this.metaPermissionScope()];
-    if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
-    if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
-      clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+    if (query.needsAction === true) {
+      // The statuses and update request statuses select the needs action groups instead.
+      clauses.push(entityNeedsActionWhere(query.status, query.updateRequestStatus));
+    } else {
+      if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
+      if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
+        clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+      }
     }
-    if (query.needsAction === true) clauses.push(ENTITY_NEEDS_ACTION_WHERE);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({
@@ -623,11 +645,15 @@ export class ProjectProcessor extends EntityProcessor<
 
   private sitesMetaWhere(query: SitesMetaQueryDto): WhereOptions {
     const clauses: WhereOptions[] = [...this.metaPermissionScope()];
-    if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
-    if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
-      clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+    if (query.needsAction === true) {
+      // The statuses and update request statuses select the needs action groups instead.
+      clauses.push(entityNeedsActionWhere(query.status, query.updateRequestStatus));
+    } else {
+      if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
+      if (query.updateRequestStatus != null && query.updateRequestStatus.length > 0) {
+        clauses.push({ updateRequestStatus: { [Op.in]: query.updateRequestStatus } });
+      }
     }
-    if (query.needsAction === true) clauses.push(ENTITY_NEEDS_ACTION_WHERE);
     if (query.search != null && query.search !== "") {
       const pattern = `%${query.search}%`;
       clauses.push({
@@ -660,11 +686,12 @@ export class ProjectProcessor extends EntityProcessor<
     const [projects, total] = await Promise.all([builder.execute(), builder.paginationTotal()]);
     if (projects.length > 0) await this.entitiesService.authorize("read", projects);
 
-    const [siteProgress, reportProgress, goals, nurseryTotals] = await Promise.all([
+    const [siteProgress, reportProgress, goals, nurseryTotals, siteTotals] = await Promise.all([
       this.siteProgressByProject(projects),
       this.reportProgressByProject(projects),
       this.restorationGoalsByProject(projects),
-      this.countByProject(Nursery.approved(), projects)
+      this.countByProject(Nursery, projects),
+      this.countByProject(Site, projects)
     ]);
 
     for (const project of projects) {
@@ -683,6 +710,7 @@ export class ProjectProcessor extends EntityProcessor<
           jobsCreatedGoal: project.jobsCreatedGoal,
           treesGrownGoal,
           totalHectaresRestoredGoal,
+          totalSites: siteTotals.get(project.id) ?? 0,
           totalNurseries: nurseryTotals.get(project.id) ?? 0,
           combinedWorkdayCount: siteWorkdays + projectWorkdays,
           ...siteMetrics,
@@ -700,12 +728,46 @@ export class ProjectProcessor extends EntityProcessor<
     });
   }
 
+  /** The programmes and countries of the projects the My Projects index can list, in one grouped query. */
+  async getProjectsMetaFilterOptions() {
+    // Without a scope the index relies on authorizing the listed projects, so nothing is offered here.
+    if (this.metaPermissionScope().length === 0) {
+      return new ProjectMetaFilterOptionsDto({ frameworkKeys: [], countries: [] });
+    }
+
+    const combinations = await Project.findAll({
+      attributes: ["frameworkKey", "level0Project"],
+      where: this.projectsMetaWhere({}),
+      group: ["Project.framework_key", "Project.level_0_project"]
+    });
+    return new ProjectMetaFilterOptionsDto({
+      frameworkKeys: uniq(combinations.map(({ frameworkKey }) => frameworkKey).filter(isNotNull)).sort(),
+      countries: uniq(combinations.flatMap(({ level0Project }) => level0Project ?? [])).sort()
+    });
+  }
+
+  /**
+   * Organisation members may read every project of their own organisation (see ProjectPolicy), so an
+   * organisation's metrics include the projects they haven't been added to.
+   */
+  private withOwnOrganisationProjects(scope: WhereOptions[]): WhereOptions[] {
+    if (scope.length === 0 || this.entitiesService.permissions?.includes("manage-own") !== true) return scope;
+
+    const userId = this.entitiesService.userId as number;
+    const ownOrganisationId = Subquery.select(User, "organisationId").eq("id", userId).literal;
+    return [{ [Op.or]: [...scope, { organisationId: { [Op.in]: ownOrganisationId } }] }];
+  }
+
   private projectsMetaWhere(query: ProjectsMetaQueryDto): WhereOptions {
     // The meta scope is written for the models that belong to a project.
-    const clauses: WhereOptions[] = this.metaPermissionScope().map(scope =>
+    const scope: WhereOptions[] = this.metaPermissionScope().map(scope =>
       mapKeys(scope as Dictionary<unknown>, (_, key) => (key === "projectId" ? "id" : key))
     );
-    if (query.search != null && query.search !== "") clauses.push({ name: { [Op.like]: `%${query.search}%` } });
+    const clauses = query.organisationUuid == null ? scope : this.withOwnOrganisationProjects(scope);
+    if (query.search != null && query.search !== "") {
+      const pattern = `%${query.search}%`;
+      clauses.push({ [Op.or]: [{ name: { [Op.like]: pattern } }, { "$organisation.name$": { [Op.like]: pattern } }] });
+    }
     if (query.status != null && query.status.length > 0) clauses.push({ status: { [Op.in]: query.status } });
     if (query.frameworkKey != null && query.frameworkKey.length > 0) {
       clauses.push({ frameworkKey: { [Op.in]: query.frameworkKey } });
@@ -754,7 +816,6 @@ export class ProjectProcessor extends EntityProcessor<
         return [
           id,
           {
-            totalSites: projectSites.length,
             treesPlantedCount: sumBy(metrics, site => site?.treesPlantedCount ?? 0),
             totalHectaresRestoredSum: sumBy(metrics, site => site?.totalHectaresRestoredSum ?? 0),
             combinedWorkdayCount: sumBy(metrics, site => site?.combinedWorkdayCount ?? 0),
@@ -859,7 +920,7 @@ export class ProjectProcessor extends EntityProcessor<
     );
   }
 
-  private async countByProject(model: typeof Nursery | typeof ProjectReport, projects: Project[]) {
+  private async countByProject(model: typeof Site | typeof Nursery | typeof ProjectReport, projects: Project[]) {
     const rows = (await (model as ModelCtor).findAll({
       attributes: ["projectId", [fn("COUNT", col("id")), "count"]],
       where: { projectId: { [Op.in]: projects.map(({ id }) => id) } },

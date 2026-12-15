@@ -389,6 +389,39 @@ describe("FormDataService", () => {
       expect(dto.feedbackFields).toStrictEqual(updateRequest.feedbackFields);
     });
 
+    it("falls back to entity answers for questions missing from the update request content", async () => {
+      const site = await SiteFactory.create({ name: "Site Name" });
+      const form = await EntityFormFactory.site(site).create();
+      const section = await FormSectionFactory.form(form).create();
+      const question = await FormQuestionFactory.section(section).create({
+        inputType: "text",
+        linkedFieldKey: "site-name"
+      });
+      await UpdateRequestFactory.site(site).create({ content: { color: "blue" } });
+
+      const dto = await service.getDtoForEntity("sites", site, form);
+      expect(dto.answers).toStrictEqual({ [question.uuid]: "Site Name", color: "blue" });
+    });
+
+    it("keeps the update request answer over the entity answer", async () => {
+      const site = await SiteFactory.create({ name: "Site Name" });
+      const form = await EntityFormFactory.site(site).create();
+      const section = await FormSectionFactory.form(form).create();
+      const question = await FormQuestionFactory.section(section).create({
+        inputType: "text",
+        linkedFieldKey: "site-name"
+      });
+      const updateRequest = await UpdateRequestFactory.site(site).create({ content: { [question.uuid]: null } });
+
+      const { entityAnswers, updateRequestAnswers } = await service.getUpdateRequestAnswers(
+        form,
+        { sites: site },
+        updateRequest
+      );
+      expect(entityAnswers).toStrictEqual({ [question.uuid]: "Site Name" });
+      expect(updateRequestAnswers).toStrictEqual({ [question.uuid]: null });
+    });
+
     it("uses entity content for answers and feedback", async () => {
       const site = await SiteFactory.create({
         name: "Site Name",

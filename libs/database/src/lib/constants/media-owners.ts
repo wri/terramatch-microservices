@@ -15,7 +15,8 @@ import {
   ProjectPitch,
   ProjectReport,
   Site,
-  SiteReport
+  SiteReport,
+  User
 } from "../entities";
 import { Dictionary } from "lodash";
 import { isNotNull } from "../types/array";
@@ -35,7 +36,8 @@ export const MEDIA_OWNER_TYPES = [
   "impactStories",
   "financialIndicators",
   "projectPitches",
-  "disturbanceReports"
+  "disturbanceReports",
+  "users"
 ] as const;
 
 export type MediaOwnerType = (typeof MEDIA_OWNER_TYPES)[number];
@@ -54,7 +56,8 @@ export type MediaOwnerModel =
   | ImpactStory
   | FinancialIndicator
   | ProjectPitch
-  | DisturbanceReport;
+  | DisturbanceReport
+  | User;
 
 export const VALIDATION_KEYS = [
   "logo-image",
@@ -158,7 +161,8 @@ export const MEDIA_OWNER_MODELS: { [E in MediaOwnerType]: EntityMediaOwnerClass<
   impactStories: ImpactStory,
   financialIndicators: FinancialIndicator,
   projectPitches: ProjectPitch,
-  disturbanceReports: DisturbanceReport
+  disturbanceReports: DisturbanceReport,
+  users: User
 } as const;
 
 export const MEDIA_OWNER_MODEL_LARAVEL_TYPES: Record<string, EntityMediaOwnerClass<MediaOwnerModel>> = {
@@ -176,7 +180,8 @@ export const MEDIA_OWNER_MODEL_LARAVEL_TYPES: Record<string, EntityMediaOwnerCla
   [ImpactStory.LARAVEL_TYPE]: ImpactStory,
   [FinancialIndicator.LARAVEL_TYPE]: FinancialIndicator,
   [ProjectPitch.LARAVEL_TYPE]: ProjectPitch,
-  [DisturbanceReport.LARAVEL_TYPE]: DisturbanceReport
+  [DisturbanceReport.LARAVEL_TYPE]: DisturbanceReport,
+  [User.LARAVEL_TYPE]: User
 } as const;
 
 export const abbreviatedValidationMimeTypes = (validation: ValidationKey) => {

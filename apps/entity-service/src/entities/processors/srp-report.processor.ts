@@ -6,10 +6,12 @@ import {
   Site,
   SrpReport
 } from "@terramatch-microservices/database/entities";
-import { ExportAllOptions, ReportProcessor } from "./entity-processor";
+import { formFrameworkKey } from "./form-framework-key";
+import { ExportAllOptions, FuzzySearchMatch, matchingFuzzyNames, ReportProcessor } from "./entity-processor";
+import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { Includeable, Op, WhereOptions } from "sequelize";
+import { Includeable, Op, WhereOptions, col, fn } from "sequelize";
 import { ReportUpdateAttributes } from "../dto/entity-update.dto";
 import { SrpReportFullDto, SrpReportLightDto, SrpReportMedia } from "../dto/srp-report.dto";
 import { FrameworkKey } from "@terramatch-microservices/database/constants/framework";
@@ -72,13 +74,72 @@ export class SrpReportProcessor extends ReportProcessor<
   readonly LIGHT_DTO = SrpReportLightDto;
   readonly FULL_DTO = SrpReportFullDto;
 
+  async fuzzySearchMatches(search: string, projectUuid?: string): Promise<FuzzySearchMatch[]> {
+    const access = this.fuzzySearchAccessWhere();
+    // Matches the same fields as the index search: the report's title, its project and the project's organisation.
+    const term = `%${escapeLikeTerm(search)}%`;
+    const reports = await SrpReport.findAll({
+      where: {
+        [Op.and]: [
+          ...(access == null ? [] : [access]),
+          ...(projectUuid == null ? [] : [{ "$project.uuid$": projectUuid }]),
+          {
+            [Op.or]: [
+              { title: { [Op.like]: term } },
+              { "$project.name$": { [Op.like]: term } },
+              { "$project.organisation.name$": { [Op.like]: term } }
+            ]
+          }
+        ]
+      },
+      attributes: ["uuid", "title"],
+      include: [
+        {
+          association: "project",
+          attributes: ["uuid", "name"],
+          include: [{ association: "organisation", attributes: ["uuid", "name"] }]
+        }
+      ],
+      order: [
+        [fn("length", col("SrpReport.title")), "ASC"],
+        [col("SrpReport.title"), "ASC"]
+      ],
+      limit: FUZZY_SEARCH_LIMIT
+    });
+    return matchingFuzzyNames(
+      search,
+      reports.flatMap(report => [
+        { uuid: report.uuid, name: report.title },
+        report.project,
+        report.project?.organisation
+      ])
+    );
+  }
+
+  /** Limits a fuzzy search to the reports the current user may read, the same rules the index uses. */
+  private fuzzySearchAccessWhere(): WhereOptions<SrpReport> | undefined {
+    const permissions = this.entitiesService.permissions;
+    const frameworkPermissions =
+      permissions
+        ?.filter(name => name.startsWith("framework-"))
+        .map(name => name.substring("framework-".length) as FrameworkKey) ?? [];
+    if (frameworkPermissions.length > 0) return { frameworkKey: { [Op.in]: frameworkPermissions } };
+    if (permissions?.includes("manage-own")) {
+      return { projectId: { [Op.in]: ProjectUser.userProjectsSubquery(this.entitiesService.userId as number) } };
+    }
+    if (permissions?.includes("projects-manage")) {
+      return { projectId: { [Op.in]: ProjectUser.projectsManageSubquery(this.entitiesService.userId as number) } };
+    }
+    return undefined;
+  }
+
   async findOne(uuid: string) {
     return await SrpReport.findOne({
       where: { uuid },
       include: [
         {
           association: "project",
-          attributes: ["id", "uuid", "name", "country", "status"],
+          attributes: ["id", "uuid", "name", "country", "status", "cohort", "frameworkKey"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "task", attributes: ["uuid"] },
@@ -173,6 +234,9 @@ export class SrpReportProcessor extends ReportProcessor<
         ? null
         : ((await ProjectReport.findOne({ where: { taskId: srpReport.taskId }, attributes: ["uuid"] }))?.uuid ?? null);
     const dto = new SrpReportFullDto(srpReport, {
+      analyticsFrameworkKey:
+        srpReport.frameworkKey ?? srpReport.project?.frameworkKey ?? (await formFrameworkKey(srpReport)),
+      cohort: srpReport.project?.cohort ?? null,
       ...(await this.getFeedback(srpReport)),
       projectReportUuid,
       ...(this.entitiesService.mapMediaCollection(

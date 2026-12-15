@@ -18,7 +18,7 @@ export class TerrafundSiteAndNurseryReminderEmail extends ProjectEmailSender {
   }
 
   async sendForProject(projectId: number, users: User[], emailService: EmailService) {
-    const project = await Project.findOne({ where: { id: projectId }, attributes: ["frameworkKey"] });
+    const project = await Project.findOne({ where: { id: projectId }, attributes: ["frameworkKey", "uuid"] });
     if (project?.frameworkKey !== TERRAFUND_NON_PROFITS) {
       this.logger.error(
         `Asked to send terrafund site and nursery reminder email for unsupported project [${projectId}, ${project?.frameworkKey}]`
@@ -39,7 +39,7 @@ export class TerrafundSiteAndNurseryReminderEmail extends ProjectEmailSender {
           },
           {
             additionalValues: {
-              link: `/terrafund/programmeOverview/${projectId}`
+              link: `/project/${project.uuid}`
             }
           }
         )

@@ -7,6 +7,7 @@ import {
   DisturbanceReportEntryFactory,
   DisturbanceReportFactory,
   MediaFactory,
+  OrganisationFactory,
   ProjectFactory,
   ProjectUserFactory
 } from "@terramatch-microservices/database/factories";
@@ -186,6 +187,19 @@ describe("DisturbanceReportProcessor", () => {
   });
 
   describe("getFullDto", () => {
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await DisturbanceReportFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected DisturbanceReport");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should return full DTO with entries and extracted fields", async () => {
       const project = await ProjectFactory.create();
       const disturbanceReport = await DisturbanceReportFactory.create({ projectId: project.id });
@@ -468,18 +482,42 @@ describe("DisturbanceReportProcessor", () => {
 
   describe("create", () => {
     it("creates a disturbance report with started status", async () => {
-      const project = await ProjectFactory.create();
+      const project = await ProjectFactory.create({ cohort: "terrafund-cohort-2" });
       setMockedPermissions(`framework-${project.frameworkKey}`);
 
       const report = await processor.create({ parentUuid: project.uuid });
 
       expect(report.projectId).toBe(project.id);
+      expect((await processor.getFullDto(report)).dto.cohort).toBe(project.cohort);
       expect(report.status).toBe("draft");
       expect(report.status).not.toBe("due");
     });
 
     it("throws if the project is not found", async () => {
       await expect(processor.create({ parentUuid: "fake-uuid" })).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("suggests the report, project and organisation names containing the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Quasar Org" });
+      const project = await ProjectFactory.create({ name: "Quasar Project", organisationId: organisation.id });
+      await DisturbanceReportFactory.create({ projectId: project.id, title: "Quasar Report" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("quasar report")).toEqual(["Quasar Report"]);
+      expect(await names("quasar project")).toEqual(["Quasar Project"]);
+      expect(await names("quasar org")).toEqual(["Quasar Org"]);
+    });
+
+    it("limits the matches to the given project", async () => {
+      const mine = await ProjectFactory.create();
+      const theirs = await ProjectFactory.create();
+      await DisturbanceReportFactory.create({ projectId: mine.id, title: "Quasar Mine" });
+      await DisturbanceReportFactory.create({ projectId: theirs.id, title: "Quasar Theirs" });
+
+      const matches = await processor.fuzzySearchMatches("quasar", mine.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Quasar Mine"]);
     });
   });
 });

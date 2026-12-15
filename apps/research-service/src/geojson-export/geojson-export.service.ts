@@ -277,21 +277,32 @@ export class GeoJsonExportService {
   }
 
   /**
-   * Validates an export scope and resolves the name used for the delayed job and the file.
+   * Validates an export scope and resolves the name used for the delayed job and the file. siteUuids may narrow
+   * projectUuids to some of their sites; the export is still named after the project.
    */
   async getExportTarget({
     projectUuids,
     siteUuids,
     polygonUuids
   }: GeoJsonExportAttributes): Promise<{ entityName: string; entityType?: string }> {
-    if ([projectUuids, siteUuids, polygonUuids].filter(isNotNull).length !== 1) {
-      throw new BadRequestException("Exactly one of projectUuids, siteUuids or polygonUuids must be provided");
+    const hasEntityScope = projectUuids != null || siteUuids != null;
+    if (hasEntityScope === (polygonUuids != null)) {
+      throw new BadRequestException("Provide either polygonUuids, or projectUuids and / or siteUuids");
     }
 
     if (projectUuids != null) {
       const uuids = uniq(projectUuids);
-      const projects = await Project.findAll({ where: { uuid: uuids }, attributes: ["name"] });
+      const projects = await Project.findAll({ where: { uuid: uuids }, attributes: ["id", "name"] });
       if (projects.length !== uuids.length) throw new NotFoundException("One or more projects were not found");
+      if (siteUuids != null) {
+        const sites = uniq(siteUuids);
+        const projectSiteCount = await Site.count({
+          where: { uuid: sites, projectId: projects.map(({ id }) => id) }
+        });
+        if (projectSiteCount !== sites.length) {
+          throw new NotFoundException("One or more sites were not found in the requested projects");
+        }
+      }
       return {
         entityName: projects.length === 1 ? (projects[0].name ?? "Project") : `${projects.length} projects`,
         entityType: Project.LARAVEL_TYPE

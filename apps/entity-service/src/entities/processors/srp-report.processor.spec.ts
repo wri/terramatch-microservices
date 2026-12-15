@@ -5,6 +5,7 @@ import { orderBy, reverse, sortBy } from "lodash";
 import { EntityQueryDto } from "../dto/entity-query.dto";
 import {
   FormFactory,
+  OrganisationFactory,
   ProjectFactory,
   ProjectUserFactory,
   SrpReportFactory
@@ -182,6 +183,27 @@ describe("SrpReportProcessor", () => {
   });
 
   describe("getFullDto", () => {
+    it("uses the parent project framework when the SRP report has no key", async () => {
+      const project = await ProjectFactory.create({ frameworkKey: "ppc" });
+      const { uuid } = await SrpReportFactory.create({ projectId: project.id, frameworkKey: null });
+      const entity = await processor.findOne(uuid);
+      if (entity == null) throw new Error("Expected SrpReport");
+      expect((await processor.getFullDto(entity)).dto).toHaveProperty("analyticsFrameworkKey", "ppc");
+    });
+
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await SrpReportFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected SrpReport");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should return full DTO with entries and extracted fields", async () => {
       const project = await ProjectFactory.create();
       const { uuid } = await SrpReportFactory.create({ projectId: project.id });
@@ -306,6 +328,29 @@ describe("SrpReportProcessor", () => {
         "$project.is_test$": false,
         projectId: { [Op.in]: projectIdResult }
       }));
+    });
+  });
+
+  describe("fuzzySearchMatches", () => {
+    it("suggests the report, project and organisation names containing the search", async () => {
+      const organisation = await OrganisationFactory.create({ name: "Quasar Org" });
+      const project = await ProjectFactory.create({ name: "Quasar Project", organisationId: organisation.id });
+      await SrpReportFactory.create({ projectId: project.id, title: "Quasar Report" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("quasar report")).toEqual(["Quasar Report"]);
+      expect(await names("quasar project")).toEqual(["Quasar Project"]);
+      expect(await names("quasar org")).toEqual(["Quasar Org"]);
+    });
+
+    it("limits the matches to the given project", async () => {
+      const mine = await ProjectFactory.create();
+      const theirs = await ProjectFactory.create();
+      await SrpReportFactory.create({ projectId: mine.id, title: "Quasar Mine" });
+      await SrpReportFactory.create({ projectId: theirs.id, title: "Quasar Theirs" });
+
+      const matches = await processor.fuzzySearchMatches("quasar", mine.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Quasar Mine"]);
     });
   });
 });

@@ -18,7 +18,8 @@ const UPDATE_ATTRIBUTES = [
   "reportedCount",
   "treeCountAdj",
   "upperBounds",
-  "lowerBounds"
+  "lowerBounds",
+  "projectPhase"
 ] as const;
 
 const PROJECT_INCLUDE = { association: "project", attributes: ["uuid"], required: true };

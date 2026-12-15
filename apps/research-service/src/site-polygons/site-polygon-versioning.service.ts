@@ -178,13 +178,7 @@ export class SitePolygonVersioningService {
     newVersions: SitePolygon[],
     transaction: Transaction
   ): Promise<void> {
-    const oldToNewId = new Map<number, number>();
-    entries.forEach((entry, index) => {
-      if (entry.newPolygonGeometryUuid == null) {
-        oldToNewId.set(entry.basePolygon.id, newVersions[index].id);
-      }
-    });
-    if (oldToNewId.size === 0) return;
+    const oldToNewId = new Map(entries.map((entry, index) => [entry.basePolygon.id, newVersions[index].id]));
 
     const previousPlots = await AnrPlotGeometry.findAll({
       where: { sitePolygonId: { [Op.in]: [...oldToNewId.keys()] } },

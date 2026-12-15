@@ -336,6 +336,19 @@ describe("ProjectReportProcessor", () => {
   });
 
   describe("getFullDto / getLightDto", () => {
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await ProjectReportFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected ProjectReport");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should serialize a Project Report as a light resource (ProjectReportLightDto)", async () => {
       const { uuid } = await ProjectReportFactory.create();
       const projectReport = await processor.findOne(uuid);
@@ -733,6 +746,32 @@ describe("ProjectReportProcessor", () => {
   });
 
   describe("fuzzySearchMatches", () => {
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create({ frameworkKey: "hbf" });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Zephyr Mine" });
+      const other = await ProjectFactory.create({ frameworkKey: "hbf" });
+      await ProjectReportFactory.create({ projectId: other.id, frameworkKey: "hbf", title: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names of the reports' projects", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({
+        name: "Zephyr Project",
+        organisationId: organisation.id,
+        frameworkKey: "hbf"
+      });
+      await ProjectReportFactory.create({ projectId: project.id, frameworkKey: "hbf", title: "Report A" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("zephyr project")).toEqual(["Zephyr Project"]);
+      expect(await names("zephyr org")).toEqual(["Zephyr Org"]);
+    });
+
     it("returns the reports in the user's frameworks containing the search", async () => {
       setMockedPermissions("framework-hbf");
       const project = await ProjectFactory.create();

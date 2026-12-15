@@ -176,6 +176,14 @@ describe("NurseryProcessor", () => {
       await NurseryFactory.create({ projectId, status: "approved", updateRequestStatus: "pending-approval" });
 
       await expectNurseries([draft, informationRequired, updateInformationRequired], { needsAction: true });
+      // The main status and the update request status are separate groups.
+      await expectNurseries([informationRequired], { needsAction: true, status: ["information-required"] });
+      await expectNurseries([updateInformationRequired], {
+        needsAction: true,
+        status: ["approved"],
+        updateRequestStatus: ["information-required"]
+      });
+      await expectNurseries([], { needsAction: true, status: ["pending-approval"] });
     });
 
     it("should throw an error if the project uuid is not found", async () => {
@@ -363,6 +371,19 @@ describe("NurseryProcessor", () => {
   });
 
   describe("Should properly map the nursery data into its respective DTOs", () => {
+    it.each(["terrafund-cohort-2", "terrafund-landscapes", null])(
+      "includes project cohort %s only on the full DTO",
+      async cohort => {
+        const project = await ProjectFactory.create({ cohort });
+        const { uuid } = await NurseryFactory.create({ projectId: project.id });
+        const entity = await processor.findOne(uuid);
+        if (entity == null) throw new Error("Expected Nursery");
+
+        expect((await processor.getFullDto(entity)).dto).toHaveProperty("cohort", cohort);
+        expect((await processor.getLightDto(entity)).dto).not.toHaveProperty("cohort");
+      }
+    );
+
     it("should return a light resource representation of the nursery in NurseryLightDto", async () => {
       const { uuid } = await NurseryFactory.create();
       const nursery = await processor.findOne(uuid);
@@ -663,6 +684,28 @@ describe("NurseryProcessor", () => {
   });
 
   describe("fuzzySearchMatches", () => {
+    it("limits the matches to the given project", async () => {
+      setMockedPermissions("framework-hbf");
+      const project = await ProjectFactory.create();
+      await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Zephyr Mine" });
+      await NurseryFactory.create({ frameworkKey: "hbf", name: "Zephyr Other" });
+
+      const matches = await processor.fuzzySearchMatches("zephyr", project.uuid);
+      expect(matches.map(({ name }) => name)).toEqual(["Zephyr Mine"]);
+    });
+
+    it("suggests the project and organisation names that contain the search", async () => {
+      setMockedPermissions("framework-hbf");
+      const organisation = await OrganisationFactory.create({ name: "Zephyr Org" });
+      const project = await ProjectFactory.create({ name: "Zephyr Project", organisationId: organisation.id });
+      await NurseryFactory.create({ frameworkKey: "hbf", projectId: project.id, name: "Nursery A" });
+      await NurseryFactory.create({ frameworkKey: "hbf", name: "Nursery B" });
+
+      const names = async (term: string) => (await processor.fuzzySearchMatches(term)).map(({ name }) => name);
+      expect(await names("zephyr project")).toEqual(["Zephyr Project"]);
+      expect(await names("zephyr org")).toEqual(["Zephyr Org"]);
+    });
+
     it("returns the nurseries in the user's frameworks containing the search", async () => {
       setMockedPermissions("framework-hbf");
       await NurseryFactory.create({ frameworkKey: "hbf", name: "Zephyr Nursery" });

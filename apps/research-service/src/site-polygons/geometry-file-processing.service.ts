@@ -12,9 +12,12 @@ import {
 } from "./geometry-upload-validation.util";
 import "multer";
 
-const DEFAULT_DBF_ENCODING = "windows-1252";
+const FALLBACK_DBF_ENCODING = "windows-1252";
+// Byte position of the .dbf header length; the record text starts right after the header.
+export const DBF_HEADER_LENGTH_OFFSET = 8;
 
-const getCpgEncoding = (cpgContent: string) => {
+const getCpgEncoding = (cpgContent: string | null) => {
+  if (cpgContent == null) return null;
   try {
     return new TextDecoder(cpgContent.trim()).encoding;
   } catch {
@@ -23,8 +26,8 @@ const getCpgEncoding = (cpgContent: string) => {
 };
 
 const getDbfEncoding = (cpgContent: string | null, dbfBuffer: Buffer) =>
-  (cpgContent == null ? null : getCpgEncoding(cpgContent)) ??
-  (isUtf8(dbfBuffer.subarray(dbfBuffer.readUInt16LE(8))) ? "utf-8" : DEFAULT_DBF_ENCODING);
+  getCpgEncoding(cpgContent) ??
+  (isUtf8(dbfBuffer.subarray(dbfBuffer.readUInt16LE(DBF_HEADER_LENGTH_OFFSET))) ? "utf-8" : FALLBACK_DBF_ENCODING);
 
 @Injectable()
 export class GeometryFileProcessingService {

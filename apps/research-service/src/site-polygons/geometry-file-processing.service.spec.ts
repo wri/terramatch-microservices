@@ -1,6 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { BadRequestException } from "@nestjs/common";
-import { GeometryFileProcessingService } from "./geometry-file-processing.service";
+import { DBF_HEADER_LENGTH_OFFSET, GeometryFileProcessingService } from "./geometry-file-processing.service";
 import * as fs from "fs";
 import * as path from "path";
 import AdmZip = require("adm-zip");
@@ -353,7 +353,7 @@ describe("GeometryFileProcessingService", () => {
       for (const entry of fixture.getEntries()) {
         const data = entry.getData();
         if (entry.entryName.endsWith(".dbf")) {
-          const nameOffset = data.readUInt16LE(8) + 1;
+          const nameOffset = data.readUInt16LE(DBF_HEADER_LENGTH_OFFSET) + 1;
           data.fill(" ", nameOffset, nameOffset + 254);
           polyName.copy(data, nameOffset);
         }

@@ -7,8 +7,8 @@ import { FormQuestion, UpdateRequest } from "@terramatch-microservices/database/
 import { FORM_MODELS, FormModelType } from "@terramatch-microservices/database/constants/entities";
 import { isPropertyField, LinkedField } from "@terramatch-microservices/database/constants/linked-fields";
 import { APPROVED } from "@terramatch-microservices/database/constants/status";
-import { col, fn, Op, where } from "sequelize";
-import { Dictionary, isObject } from "lodash";
+import { col, fn, literal, Op } from "sequelize";
+import { Dictionary } from "lodash";
 import ProgressBar from "progress";
 
 type Options = {
@@ -61,26 +61,47 @@ const findArrayFields = () =>
     });
   });
 
+type ValueRow = { id: number; jsonType: string; unquoted: string; firstElement: string | null };
+
+// Whether the MariaDB dialect pre-parses JSON column values depends on the DB server version, so the
+// values are read through SQL functions under aliases that Sequelize leaves alone.
+const wrappedValue = ({ jsonType, unquoted, firstElement }: ValueRow) => {
+  // A value double encoded by an earlier run of this script: ["\"IND\""]
+  if (jsonType === "ARRAY") return [JSON.parse(firstElement as string)];
+  if (jsonType === "STRING") return [unquoted];
+  return [JSON.parse(unquoted)];
+};
+
 const wrapModelValues = async (fields: ArrayField[], dryRun: boolean, warnings: string[]) => {
   const wrapped: Dictionary<number[]> = {};
   for (const { modelType, property, column } of fields) {
     const modelClass = FORM_MODELS[modelType];
-    const models = await modelClass.findAll({
-      attributes: ["id", property],
-      where: where(fn("JSON_TYPE", col(column)), { [Op.notIn]: ["ARRAY", "NULL"] }),
-      paranoid: false
-    });
+    const field = `\`${column}\``;
+    const firstElement = `JSON_UNQUOTE(JSON_EXTRACT(${field}, '$[0]'))`;
+    const rows = (await modelClass.findAll({
+      attributes: [
+        "id",
+        [fn("JSON_TYPE", col(column)), "jsonType"],
+        [fn("JSON_UNQUOTE", col(column)), "unquoted"],
+        [literal(firstElement), "firstElement"]
+      ],
+      where: literal(
+        `JSON_TYPE(${field}) NOT IN ('ARRAY', 'NULL') OR ` +
+          `(JSON_TYPE(${field}) = 'ARRAY' AND JSON_LENGTH(${field}) = 1 AND ${firstElement} LIKE '"%"')`
+      ),
+      paranoid: false,
+      raw: true
+    })) as unknown as ValueRow[];
 
-    for (const model of models) {
-      // The JsonColumn getter throws on a stored scalar string, so read the raw parsed value.
-      const value = (model.dataValues as Dictionary<unknown>)[property];
-      if (isObject(value)) {
-        warnings.push(`${modelType} ${model.id} has an object value in ${property}: ${JSON.stringify(value)}`);
+    for (const row of rows) {
+      if (row.jsonType === "OBJECT") {
+        warnings.push(`${modelType} ${row.id} has an object value in ${property}: ${row.unquoted}`);
         continue;
       }
 
-      if (!dryRun) await modelClass.update({ [property]: [value] }, { where: { id: model.id }, paranoid: false });
-      (wrapped[`${modelType}.${property}`] ??= []).push(model.id);
+      const value = wrappedValue(row);
+      if (!dryRun) await modelClass.update({ [property]: value }, { where: { id: row.id }, paranoid: false });
+      (wrapped[`${modelType}.${property}`] ??= []).push(row.id);
     }
   }
 

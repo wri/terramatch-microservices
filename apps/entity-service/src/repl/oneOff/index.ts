@@ -61,3 +61,4 @@ export { migrateNonProfitBudgetToRevenue } from "./2026-12-15-migrateNonProfitBu
 export { migrateExchangeRates } from "./2026-12-15-migrateExchangeRates";
 export { cleanupFinancialExchangeRates } from "./2026-12-15-cleanupFinancialExchangeRates";
 export { wrapMultiChoiceScalars } from "./2026-12-14-wrapMultiChoiceScalars";
+export { splitFinancialIndicatorQuestions } from "./2026-12-15-splitFinancialIndicatorQuestions";

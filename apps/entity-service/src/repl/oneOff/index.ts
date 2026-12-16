@@ -58,3 +58,4 @@ export { convertProfileImagePositionToRatio } from "./2026-12-02-convertProfileI
 export { archiveTerrafundCohort1 } from "./2026-12-03-archiveTerrafundCohort1";
 export { migrateProjectStates } from "./2026-12-03-migrateProjectStates";
 export { cleanupFinancialExchangeRates } from "./2026-12-15-cleanupFinancialExchangeRates";
+export { wrapMultiChoiceScalars } from "./2026-12-14-wrapMultiChoiceScalars";

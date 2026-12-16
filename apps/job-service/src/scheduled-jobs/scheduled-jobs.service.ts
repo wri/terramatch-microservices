@@ -20,6 +20,11 @@ import { DateTime } from "luxon";
 import { SITE_AND_NURSERY_REMINDER_EVENT, TASK_DUE_EVENT } from "./scheduled-jobs.processor";
 import { CACHED_EXPORT_ENTITY_TYPES } from "@terramatch-microservices/database/constants/entities";
 import { isNotNull } from "@terramatch-microservices/database/types/array";
+import {
+  GENERATE_APPLICATION_EXPORT,
+  GENERATE_FRAMEWORK_ENTITY_EXPORT,
+  SCHEDULED_EXPORTS_QUEUE
+} from "@terramatch-microservices/common/export/scheduled-exports";
 
 const VERIFICATION_RETENTION_HOURS = 48;
 const PASSWORD_RESET_RETENTION_DAYS = 7;
@@ -36,7 +41,7 @@ export class ScheduledJobsService {
 
   constructor(
     @InjectQueue("scheduled-jobs") private readonly scheduledJobsQueue: Queue,
-    @InjectQueue("entities") private readonly entitiesQueue: Queue
+    @InjectQueue(SCHEDULED_EXPORTS_QUEUE) private readonly scheduledExportsQueue: Queue
   ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES)
@@ -172,7 +177,7 @@ export class ScheduledJobsService {
     const frameworks = (await Framework.findAll({ attributes: ["slug"] })).map(({ slug }) => slug).filter(isNotNull);
     for (const frameworkKey of frameworks) {
       for (const entityType of CACHED_EXPORT_ENTITY_TYPES) {
-        await this.entitiesQueue.add("generateFrameworkEntityExport", { frameworkKey, entityType });
+        await this.scheduledExportsQueue.add(GENERATE_FRAMEWORK_ENTITY_EXPORT, { frameworkKey, entityType });
       }
     }
   }
@@ -183,7 +188,7 @@ export class ScheduledJobsService {
 
     const ids = (await FundingProgramme.findAll({ attributes: ["id"] })).map(({ id }) => id as number);
     for (const fundingProgrammeId of ids) {
-      await this.entitiesQueue.add("generateApplicationExport", { fundingProgrammeId });
+      await this.scheduledExportsQueue.add(GENERATE_APPLICATION_EXPORT, { fundingProgrammeId });
     }
   }
 }

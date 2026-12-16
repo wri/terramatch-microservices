@@ -51,6 +51,7 @@ jobs:
         run: |
           aws cloudformation delete-stack --stack-name UserServiceStack-${{ inputs.env }}
           aws cloudformation delete-stack --stack-name EntityServiceStack-${{ inputs.env }}
+          aws cloudformation delete-stack --stack-name EntityServiceScheduledExportsStack-${{ inputs.env }}
           aws cloudformation delete-stack --stack-name JobServiceStack-${{ inputs.env }}
           aws cloudformation delete-stack --stack-name UnifiedDatabaseServiceStack-${{ inputs.env }}
           aws cloudformation delete-stack --stack-name ResearchServiceStack-${{ inputs.env }}
@@ -60,6 +61,7 @@ jobs:
         run: |
           aws cloudformation wait stack-delete-complete --stack-name UserServiceStack-${{ inputs.env }}
           aws cloudformation wait stack-delete-complete --stack-name EntityServiceStack-${{ inputs.env }}
+          aws cloudformation wait stack-delete-complete --stack-name EntityServiceScheduledExportsStack-${{ inputs.env }}
           aws cloudformation wait stack-delete-complete --stack-name JobServiceStack-${{ inputs.env }}
           aws cloudformation wait stack-delete-complete --stack-name UnifiedDatabaseServiceStack-${{ inputs.env }}
           aws cloudformation wait stack-delete-complete --stack-name ResearchServiceStack-${{ inputs.env }}

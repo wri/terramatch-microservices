@@ -46,8 +46,23 @@ import {
 } from "./jobs/entity-service-delayed-jobs.processor";
 import { AboutSectionsController } from "./aboutSections/about-sections.controller";
 import { AboutSectionsService } from "./aboutSections/about-sections.service";
+import { ScheduledExportsProcessor } from "./entities/queue/scheduled-exports.processor";
+import { SCHEDULED_EXPORTS_QUEUE } from "@terramatch-microservices/common/export/scheduled-exports";
+import { getWorker, SCHEDULED_EXPORTS_WORKER } from "@terramatch-microservices/database/util/worker";
 
 const IS_REPL = process.env["REPL"] === "true";
+
+// The scheduled exports worker reads from the read replica, so it only processes its own queue: jobs on
+// the other queues read data the API wrote moments before queueing them.
+const getQueueProcessors = () => {
+  if (IS_REPL) return [];
+
+  const worker = getWorker();
+  if (worker == null) return [EntitiesQueueProcessor, EntityServiceDelayedJobsProcessor];
+  if (worker === SCHEDULED_EXPORTS_WORKER) return [ScheduledExportsProcessor];
+
+  throw new Error(`Unknown entity-service worker: ${worker}`);
+};
 
 @Module({
   imports: [
@@ -56,7 +71,8 @@ const IS_REPL = process.env["REPL"] === "true";
     HealthModule,
     BullModule.registerQueue({ name: "email" }),
     BullModule.registerQueue({ name: "entities" }),
-    BullModule.registerQueue({ name: ENTITY_SERVICE_EXPORT_QUEUE })
+    BullModule.registerQueue({ name: ENTITY_SERVICE_EXPORT_QUEUE }),
+    BullModule.registerQueue({ name: SCHEDULED_EXPORTS_QUEUE })
   ],
   // Note: Any controller that provides a path under the entities namespace ("entities/v3/something")
   // needs to be provided in this list before EntitiesController, or it will be superseded by the
@@ -102,7 +118,7 @@ const IS_REPL = process.env["REPL"] === "true";
     ReportingFrameworksService,
     ExportImageService,
 
-    ...(IS_REPL ? [] : [EntitiesQueueProcessor, EntityServiceDelayedJobsProcessor])
+    ...getQueueProcessors()
   ]
 })
 export class AppModule {}

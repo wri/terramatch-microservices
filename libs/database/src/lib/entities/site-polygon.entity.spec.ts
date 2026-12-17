@@ -1,7 +1,7 @@
 import { SitePolygon } from "./site-polygon.entity";
 import { SitePolygonFactory } from "../factories";
 
-const DIRTY_NAME = " North  Field​\t2 ";
+const DIRTY_NAME = " North\u00A0 Field\u200B\t2 ";
 const CLEAN_NAME = "North Field 2";
 
 const storedName = async (id: number) => (await SitePolygon.findByPk(id, { attributes: ["polyName"] }))?.polyName;
@@ -30,7 +30,7 @@ describe("SitePolygon", () => {
 
     it("stores a blank name as null", async () => {
       const sitePolygon = await SitePolygonFactory.create();
-      sitePolygon.polyName = "   ";
+      sitePolygon.polyName = " \u00A0 ";
       await sitePolygon.save();
       expect(await storedName(sitePolygon.id)).toBeNull();
     });

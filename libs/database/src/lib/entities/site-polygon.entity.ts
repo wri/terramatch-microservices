@@ -37,6 +37,7 @@ import { statusUpdateSequelizeHook } from "../constants/status";
 import { Disturbance } from "./disturbance.entity";
 import { JsonColumn } from "../decorators/json-column.decorator";
 import { InternalServerErrorException } from "@nestjs/common";
+import { sanitizePolygonName } from "../util/polygon-name";
 
 export type Indicator =
   | IndicatorOutputTreeCoverLoss
@@ -135,7 +136,12 @@ export class SitePolygon extends Model<SitePolygon> {
   declare polygon: PolygonGeometry | null;
 
   @AllowNull
-  @Column(STRING)
+  @Column({
+    type: STRING,
+    set(this: SitePolygon, value: string | null) {
+      this.setDataValue("polyName", sanitizePolygonName(value));
+    }
+  })
   declare polyName: string | null;
 
   @AllowNull

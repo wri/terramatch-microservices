@@ -110,7 +110,7 @@ export function validateSitePolygonProperties(properties: Record<string, unknown
   const targetSys = allowlistedTargetSys(targetSysValue);
 
   return {
-    polyName: (polyNameValue as string) ?? null,
+    polyName: polyNameValue == null ? null : String(polyNameValue),
     siteUuid: (siteIdValue as string) ?? null,
     plantStart: plantStart,
     practice: practice,

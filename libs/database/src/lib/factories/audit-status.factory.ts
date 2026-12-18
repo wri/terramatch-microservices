@@ -18,10 +18,7 @@ const defaultAttributesFactory = async () => ({
     "change-request-updated",
     "reminder-sent"
   ]),
-  isSubmitted: faker.datatype.boolean(),
   isActive: faker.datatype.boolean(),
-  requestRemoved: faker.datatype.boolean(),
-  dateCreated: faker.date.recent(),
   createdBy: faker.internet.email()
 });
 

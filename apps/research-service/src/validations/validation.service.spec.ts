@@ -499,8 +499,12 @@ describe("ValidationService", () => {
       ]);
       (CriteriaSite.findAll as jest.Mock).mockResolvedValue([]);
       (CriteriaSite as jest.MockedClass<typeof CriteriaSite>).bulkCreate = jest.fn().mockResolvedValue(undefined);
-      (SitePolygon.findAll as jest.Mock).mockResolvedValue([{ id: 42, validationStatus: "passed" }]);
+      // The polygon before its validation status is recalculated, then after.
+      (SitePolygon.findAll as jest.Mock)
+        .mockResolvedValueOnce([{ id: 42, validationStatus: "partial" }])
+        .mockResolvedValue([{ id: 42, validationStatus: "passed" }]);
       (User.findByPk as jest.Mock).mockResolvedValue({
+        id: 7,
         emailAddress: "user@example.com",
         firstName: "Jane",
         lastName: "Doe"
@@ -510,7 +514,7 @@ describe("ValidationService", () => {
       await service.validatePolygonsBatch(["uuid-1"], ["SELF_INTERSECTION"]);
 
       expect(User.findByPk).toHaveBeenCalledWith(7, {
-        attributes: ["emailAddress", "firstName", "lastName"]
+        attributes: ["id", "emailAddress", "firstName", "lastName"]
       });
       expect(SitePolygon.findAll).toHaveBeenCalledWith({
         where: {
@@ -523,11 +527,14 @@ describe("ValidationService", () => {
         {
           auditableType: SitePolygon.LARAVEL_TYPE,
           auditableId: 42,
+          userId: 7,
           createdBy: "user@example.com",
           firstName: "Jane",
           lastName: "Doe",
           comment: "SELF_INTERSECTION",
           status: "passed",
+          oldStatus: "partial",
+          newStatus: "passed",
           type: POLYGON_VALIDATION_AUDIT_TYPE,
           isActive: null
         }

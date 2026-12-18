@@ -73,6 +73,9 @@ export const VALIDATORS: Record<ValidationType, Validator> = {
   GEOMETRY_TYPE: new GeometryTypeValidator()
 };
 
+/** The validation status of each site polygon before it was recalculated, by site polygon id. */
+type PreviousValidationStatuses = Map<number, PolygonValidationStatus | null>;
+
 @Injectable()
 export class ValidationService {
   async getPolygonValidation(polygonUuid: string): Promise<ValidationDto> {
@@ -292,15 +295,16 @@ export class ValidationService {
       }
     }
 
-    await this.saveValidationResultsBatch(validationResults);
+    const previousStatuses = await this.saveValidationResultsBatch(validationResults);
     if (validationResults.length > 0) {
-      await this.createValidationAuditStatuses(polygonUuids, validationTypes);
+      await this.createValidationAuditStatuses(polygonUuids, validationTypes, previousStatuses);
     }
   }
 
   private async createValidationAuditStatuses(
     polygonUuids: string[],
-    validationTypes: ValidationType[]
+    validationTypes: ValidationType[],
+    previousStatuses: PreviousValidationStatuses
   ): Promise<void> {
     if (polygonUuids.length === 0) {
       return;
@@ -320,16 +324,21 @@ export class ValidationService {
 
     const userId = UserContext.authenticatedUserId;
     const user =
-      userId == null ? null : await User.findByPk(userId, { attributes: ["emailAddress", "firstName", "lastName"] });
+      userId == null
+        ? null
+        : await User.findByPk(userId, { attributes: ["id", "emailAddress", "firstName", "lastName"] });
 
     const auditRecords = sitePolygons.map(sitePolygon => ({
       auditableType: SitePolygon.LARAVEL_TYPE,
       auditableId: sitePolygon.id,
+      userId: user?.id ?? null,
       createdBy: user?.emailAddress ?? null,
       firstName: user?.firstName ?? null,
       lastName: user?.lastName ?? null,
       comment: validationTypes.join(", "),
       status: sitePolygon.validationStatus,
+      oldStatus: previousStatuses.get(sitePolygon.id) ?? null,
+      newStatus: sitePolygon.validationStatus,
       type: POLYGON_VALIDATION_AUDIT_TYPE,
       isActive: null
     }));
@@ -337,9 +346,9 @@ export class ValidationService {
     await AuditStatus.bulkCreate(auditRecords as CreationAttributes<AuditStatus>[]);
   }
 
-  async saveValidationResultsBatch(results: ValidationResult[]): Promise<void> {
+  async saveValidationResultsBatch(results: ValidationResult[]): Promise<PreviousValidationStatuses> {
     if (results.length === 0) {
-      return;
+      return new Map();
     }
 
     const polygonIds = [...new Set(results.map(r => r.polygonUuid))];
@@ -403,13 +412,15 @@ export class ValidationService {
       });
 
       const affectedPolygonUuids = [...new Set(recordsToCreate.map(r => r.polygonId))];
-      await this.updateSitePolygonValidityBatch(affectedPolygonUuids);
+      return await this.updateSitePolygonValidityBatch(affectedPolygonUuids);
     }
+
+    return new Map();
   }
 
-  async updateSitePolygonValidityBatch(polygonUuids: string[]): Promise<void> {
+  async updateSitePolygonValidityBatch(polygonUuids: string[]): Promise<PreviousValidationStatuses> {
     if (polygonUuids.length === 0) {
-      return;
+      return new Map();
     }
 
     const sitePolygons = await SitePolygon.findAll({
@@ -421,7 +432,7 @@ export class ValidationService {
     });
 
     if (sitePolygons.length === 0) {
-      return;
+      return new Map();
     }
 
     const allCriteria = await CriteriaSite.findAll({
@@ -482,6 +493,8 @@ export class ValidationService {
         )
       );
     }
+
+    return new Map(sitePolygons.map(({ id, validationStatus }) => [id, validationStatus]));
   }
 
   async validateGeometries(

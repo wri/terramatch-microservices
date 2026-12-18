@@ -24,6 +24,7 @@ import {
   NurseryReport,
   ProjectPitch,
   ProjectReport,
+  SitePolygon,
   SiteReport,
   Task,
   UpdateRequest,
@@ -64,7 +65,8 @@ export class EntityStatusUpdate extends EventProcessor {
 
   constructor(
     eventService: EventService,
-    private readonly model: StatusUpdateModel
+    private readonly model: StatusUpdateModel,
+    private readonly previousStatus: string | null = null
   ) {
     super(eventService);
   }
@@ -297,7 +299,8 @@ export class EntityStatusUpdate extends EventProcessor {
 
     this.logger.log(`Creating auditStatus [${JSON.stringify({ model: model.constructor.name, id: model.id })}]`);
 
-    if (comment == null) {
+    // Polygons have no feedback to build a default comment from.
+    if (comment == null && !(model instanceof SitePolygon)) {
       if (model instanceof FormSubmission) {
         if ([REJECTED, APPROVED, INFORMATION_REQUIRED].includes(status)) {
           comment = model.feedback ?? null;
@@ -309,7 +312,9 @@ export class EntityStatusUpdate extends EventProcessor {
       }
     }
     const type = status === INFORMATION_REQUIRED ? "change-request" : "status";
-    await AuditStatus.createAudit(model, UserContext.authenticatedUserId, type, comment);
+    // An update request pending approval is audited on its base model, whose own status didn't change.
+    const statusChange = model === this.model ? { oldStatus: this.previousStatus, newStatus: model.status } : undefined;
+    await AuditStatus.createAudit(model, UserContext.authenticatedUserId, type, comment, statusChange);
   }
 
   private async getNeedsMoreInfoComment() {

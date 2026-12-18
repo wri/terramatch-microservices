@@ -476,6 +476,8 @@ describe("TasksService", () => {
       expect(nurseryAudit!.comment).toBe("Test feedback");
       expect(siteAudit!.status).toBe(APPROVED);
       expect(nurseryAudit!.status).toBe(APPROVED);
+      expect(siteAudit).toMatchObject({ userId: user.id, oldStatus: "due", newStatus: APPROVED });
+      expect(nurseryAudit).toMatchObject({ userId: user.id, oldStatus: "due", newStatus: APPROVED });
 
       loadReportsSpy.mockRestore();
     });

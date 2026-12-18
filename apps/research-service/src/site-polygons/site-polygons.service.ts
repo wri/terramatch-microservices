@@ -43,8 +43,7 @@ import {
   POLYGON_PENDING_APPROVAL,
   isPassingPolygonValidationStatus,
   POLYGON_VALIDATION_PASSING_STATUSES,
-  VALIDATION_TYPES,
-  AuditStatusType
+  VALIDATION_TYPES
 } from "@terramatch-microservices/database/constants";
 import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
 import { isNotNull } from "@terramatch-microservices/database/types/array";
@@ -384,6 +383,18 @@ export class SitePolygonsService {
             transaction
           }
         );
+        // The status history goes away with this version, but the comments written with it are kept.
+        await AuditStatus.update(
+          { auditableId: commentAnchor.id, type: "comment", oldStatus: null, newStatus: null },
+          {
+            where: {
+              auditableType: SitePolygon.LARAVEL_TYPE,
+              auditableId: sitePolygon.id,
+              ...AuditStatus.STATUS_CHANGE_COMMENT_WHERE
+            },
+            transaction
+          }
+        );
       }
 
       await AuditStatus.destroy({
@@ -677,10 +688,15 @@ export class SitePolygonsService {
     await this.assertStatusUpdateAllowed(status, uuids);
 
     const sitePolygons = await this.transaction(async transaction => {
+      const previous = await SitePolygon.findAll({
+        where: { uuid: { [Op.in]: uuids } },
+        attributes: ["id", "status"],
+        transaction
+      });
       await SitePolygon.update({ status }, { where: { uuid: { [Op.in]: uuids } }, transaction });
       const updated = await SitePolygon.findAll({ where: { uuid: { [Op.in]: uuids } }, transaction });
 
-      const auditStatusRecords = this.createAuditStatusRecords(updated, status, comment, user) as Array<
+      const auditStatusRecords = this.createAuditStatusRecords(previous, status, comment, user) as Array<
         Attributes<AuditStatus>
       >;
       if (auditStatusRecords.length > 0) {
@@ -862,28 +878,28 @@ export class SitePolygonsService {
     }
   }
 
+  /**
+   * Expects the site polygons as they were loaded before the status update, so their previous status can be recorded.
+   */
   private createAuditStatusRecords(
     sitePolygons: SitePolygon[],
     status: PolygonStatus,
     comment: string | null | undefined,
     user: User | null
   ): Array<Partial<AuditStatus>> {
-    const auditStatusTypes = ["status", "comment"];
-    return auditStatusTypes.flatMap(type => {
-      if (type === "comment" && comment === null) {
-        return [];
-      }
-      return sitePolygons.map(sitePolygon => ({
-        auditableType: SitePolygon.LARAVEL_TYPE,
-        auditableId: sitePolygon.id,
-        createdBy: user?.emailAddress ?? null,
-        firstName: user?.firstName ?? null,
-        lastName: user?.lastName ?? null,
-        comment: comment ?? null,
-        status: status as PolygonStatus,
-        type: type as AuditStatusType,
-        isActive: null
-      }));
-    });
+    return sitePolygons.map(sitePolygon => ({
+      auditableType: SitePolygon.LARAVEL_TYPE,
+      auditableId: sitePolygon.id,
+      userId: user?.id ?? null,
+      createdBy: user?.emailAddress ?? null,
+      firstName: user?.firstName ?? null,
+      lastName: user?.lastName ?? null,
+      comment: comment ?? null,
+      status,
+      oldStatus: sitePolygon.status,
+      newStatus: status,
+      type: "status",
+      isActive: null
+    }));
   }
 }

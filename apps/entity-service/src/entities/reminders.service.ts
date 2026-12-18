@@ -43,7 +43,7 @@ export class RemindersService {
     }
 
     const user = await User.findByPk(userId, {
-      attributes: ["emailAddress", "firstName", "lastName"]
+      attributes: ["id", "emailAddress", "firstName", "lastName"]
     });
     if (user == null) {
       throw new NotFoundException("User not found");
@@ -64,6 +64,7 @@ export class RemindersService {
       comment,
       type: "reminder-sent",
       isActive: true,
+      userId: user.id,
       createdBy: user.emailAddress,
       firstName: user.firstName,
       lastName: user.lastName

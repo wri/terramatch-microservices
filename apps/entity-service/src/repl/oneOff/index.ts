@@ -63,3 +63,4 @@ export { cleanupFinancialExchangeRates } from "./2026-12-15-cleanupFinancialExch
 export { wrapMultiChoiceScalars } from "./2026-12-14-wrapMultiChoiceScalars";
 export { splitFinancialIndicatorQuestions } from "./2026-12-15-splitFinancialIndicatorQuestions";
 export { migrateAuditStatusStatusAndType } from "./2026-12-18-migrateAuditStatusStatusAndType";
+export { backfillAuditStatusUserId } from "./2026-12-18-backfillAuditStatusUserId";

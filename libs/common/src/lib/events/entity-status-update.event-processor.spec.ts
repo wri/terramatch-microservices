@@ -46,6 +46,7 @@ import {
   ReportStatus,
   DRAFT
 } from "@terramatch-microservices/database/constants/status";
+import { StatusUpdateModel } from "@terramatch-microservices/database/types/util";
 import { mockUserContext } from "../util/testing";
 import { getLinkedFieldConfig } from "../linkedFields";
 import { FormSubmissionFeedbackEmail } from "../email/form-submission-feedback.email";
@@ -131,15 +132,27 @@ describe("EntityStatusUpdate EventProcessor", () => {
 
     const feedback = faker.lorem.sentence();
     const project = await ProjectFactory.create({ status: APPROVED, feedback });
-    await new EntityStatusUpdate(eventService, project).handle();
+    await new EntityStatusUpdate(eventService, project, PENDING_APPROVAL).handle();
 
     const auditStatus = await AuditStatus.for(project).findOne({ order: [["createdAt", "DESC"]] });
     expect(auditStatus).toMatchObject({
+      userId: user.id,
+      oldStatus: PENDING_APPROVAL,
+      newStatus: APPROVED,
       createdBy: user.emailAddress,
       firstName: user.firstName,
       lastName: user.lastName,
       comment: `Approved: ${feedback}`
     });
+  });
+
+  it("should not add a default comment to polygon audit statuses", async () => {
+    mockUserContext();
+    const sitePolygon = await SitePolygonFactory.create({ status: APPROVED });
+    await new EntityStatusUpdate(eventService, sitePolygon as StatusUpdateModel, PENDING_APPROVAL).handle();
+
+    const auditStatus = await AuditStatus.for(sitePolygon).findOne({ order: [["createdAt", "DESC"]] });
+    expect(auditStatus).toMatchObject({ comment: null, oldStatus: PENDING_APPROVAL, newStatus: APPROVED });
   });
 
   it("should create a needs more information audit status", async () => {

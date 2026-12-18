@@ -30,8 +30,8 @@ export class DatabaseModule {
     DatabaseModule.eventEmitter = eventEmitter;
   }
 
-  static async emitModelEvent(eventName: string, model: Model) {
-    await this.eventEmitter?.emitAsync(`database.${eventName}`, model);
+  static async emitStatusUpdated(model: Model, previousStatus: string | null) {
+    await this.eventEmitter?.emitAsync("database.statusUpdated", model, previousStatus);
   }
 
   static async emitMediaDeleted(media: Media) {

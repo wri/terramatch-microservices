@@ -50,6 +50,9 @@ export class SiteLightDto extends EntityDto {
   @ApiProperty({ nullable: true, type: String })
   name: string | null;
 
+  @ApiProperty({ nullable: true, type: Number })
+  ppcExternalId: number | null;
+
   @ApiProperty({
     nullable: true,
     type: String,
@@ -143,9 +146,6 @@ export class SiteFullDto extends SiteLightDto {
 
   @ApiProperty()
   workdayCount: number;
-
-  @ApiProperty({ nullable: true, type: Number })
-  ppcExternalId: number | null;
 
   @ApiProperty({ nullable: true })
   sitingStrategy: string;

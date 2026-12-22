@@ -171,6 +171,17 @@ export class EntityStatusUpdate extends EventProcessor {
 
     await baseModel.save();
 
+    if (updateRequest.status === APPROVED || updateRequest.status === INFORMATION_REQUIRED) {
+      // The admin's decision on the change request. old / new status are the change request's, not the base model's.
+      await AuditStatus.createAudit(
+        baseModel,
+        UserContext.authenticatedUserId,
+        "change-request-updated",
+        updateRequest.feedback ?? null,
+        { oldStatus: this.previousStatus, newStatus: updateRequest.status }
+      );
+    }
+
     if (updateRequest.status !== APPROVED && isReport(baseModel) && hasTaskId(baseModel)) {
       // if we didn't update the base model status, and it's a report, we need to run the task check
       // explicitly.
@@ -238,9 +249,10 @@ export class EntityStatusUpdate extends EventProcessor {
           ? null
           : await submission.$get("stage", { attributes: ["order", "fundingProgrammeId"] });
       if (stage == null || (await stage.isFinalStage())) {
-        // This will send the submission status email when complete.
+        // This will send the submission status email when complete. The project is created as the approving user.
         const { applicationId } = submission;
-        await this.eventService.entitiesQueue.add("createProjectForApplication", { applicationId });
+        const userId = UserContext.authenticatedUserId;
+        await this.eventService.entitiesQueue.add("createProjectForApplication", { applicationId, userId });
         return;
       }
     }

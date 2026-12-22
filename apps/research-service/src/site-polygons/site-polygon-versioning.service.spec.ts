@@ -2,11 +2,13 @@ import { Test, TestingModule } from "@nestjs/testing";
 import { SitePolygonVersioningService } from "./site-polygon-versioning.service";
 import {
   AnrPlotGeometry,
+  AuditStatus,
   SitePolygon,
   PolygonUpdates,
   PolygonGeometry,
   SitePolygonAttributeValue,
-  Disturbance
+  Disturbance,
+  User
 } from "@terramatch-microservices/database/entities";
 import { NotFoundException, BadRequestException } from "@nestjs/common";
 import { Transaction, Op } from "sequelize";
@@ -65,6 +67,8 @@ describe("SitePolygonVersioningService", () => {
     jest.spyOn(SitePolygonAttributeValue, "bulkCreate").mockResolvedValue([]);
     jest.spyOn(AnrPlotGeometry, "findAll").mockResolvedValue([]);
     jest.spyOn(AnrPlotGeometry, "bulkCreate").mockResolvedValue([]);
+    jest.spyOn(AuditStatus, "bulkCreate").mockResolvedValue([]);
+    jest.spyOn(User, "findAll").mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -311,6 +315,96 @@ describe("SitePolygonVersioningService", () => {
           transaction: mockTransaction
         })
       );
+    });
+
+    it("should audit the status change of each new version", async () => {
+      const basePolygon = (uuid: string, status: string) =>
+        ({
+          uuid,
+          primaryUuid: uuid,
+          status,
+          get: jest.fn().mockReturnValue({ uuid, primaryUuid: uuid, status })
+        }) as unknown as SitePolygon;
+      const user = { id: 7, emailAddress: "reviewer@example.com", firstName: "Rae", lastName: "Viewer" } as User;
+      jest
+        .spyOn(SitePolygon, "bulkCreate")
+        .mockImplementation(
+          async records => records.map((record, index) => ({ ...record, id: 100 + index })) as unknown as SitePolygon[]
+        );
+      jest.spyOn(SitePolygon, "update").mockResolvedValue([1] as [affectedCount: number]);
+      jest.spyOn(PolygonUpdates, "bulkCreate").mockResolvedValue([]);
+      const userSpy = jest.spyOn(User, "findAll").mockResolvedValue([user]);
+      const auditSpy = jest.spyOn(AuditStatus, "bulkCreate").mockResolvedValue([]);
+
+      await service.createVersions(
+        [
+          {
+            basePolygon: basePolygon("approved-uuid", "approved"),
+            attributeChanges: { status: "pending-approval" },
+            newPolygonGeometryUuid: null,
+            userId: user.id,
+            changeReason: "Reviewer edit",
+            userFullName: null
+          },
+          {
+            basePolygon: basePolygon("draft-uuid", "draft"),
+            attributeChanges: { numTrees: 5 },
+            newPolygonGeometryUuid: null,
+            userId: user.id,
+            changeReason: "Edit",
+            userFullName: null
+          }
+        ],
+        mockTransaction
+      );
+
+      expect(userSpy).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { [Op.in]: [user.id] } } }));
+      expect(auditSpy).toHaveBeenCalledWith(
+        [
+          {
+            auditableType: SitePolygon.LARAVEL_TYPE,
+            auditableId: 100,
+            type: "status",
+            status: "pending-approval",
+            oldStatus: "approved",
+            newStatus: "pending-approval",
+            userId: user.id,
+            createdBy: user.emailAddress,
+            firstName: user.firstName,
+            lastName: user.lastName
+          }
+        ],
+        { transaction: mockTransaction }
+      );
+    });
+
+    it("should not audit new versions that keep their status", async () => {
+      const basePolygon = {
+        uuid: "base-uuid",
+        primaryUuid: "base-uuid",
+        status: "draft",
+        get: jest.fn().mockReturnValue({ uuid: "base-uuid", primaryUuid: "base-uuid", status: "draft" })
+      } as unknown as SitePolygon;
+      jest.spyOn(SitePolygon, "bulkCreate").mockImplementation(async records => records as unknown as SitePolygon[]);
+      jest.spyOn(SitePolygon, "update").mockResolvedValue([1] as [affectedCount: number]);
+      jest.spyOn(PolygonUpdates, "bulkCreate").mockResolvedValue([]);
+      const auditSpy = jest.spyOn(AuditStatus, "bulkCreate").mockResolvedValue([]);
+
+      await service.createVersions(
+        [
+          {
+            basePolygon,
+            attributeChanges: { numTrees: 5 },
+            newPolygonGeometryUuid: null,
+            userId: 1,
+            changeReason: "Edit",
+            userFullName: null
+          }
+        ],
+        mockTransaction
+      );
+
+      expect(auditSpy).not.toHaveBeenCalled();
     });
 
     it("should queue polygon_version_changed analytics after commit", async () => {

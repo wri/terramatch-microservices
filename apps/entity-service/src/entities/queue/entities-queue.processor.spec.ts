@@ -10,12 +10,14 @@ import {
   EntityFormFactory,
   FormSubmissionFactory,
   FrameworkFactory,
-  FundingProgrammeFactory
+  FundingProgrammeFactory,
+  UserFactory
 } from "@terramatch-microservices/database/factories";
 import { faker } from "@faker-js/faker";
 import { FrameworkKey } from "@terramatch-microservices/database/constants";
 import { Project } from "@terramatch-microservices/database/entities";
 import { ProjectProcessor } from "../processors";
+import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
 
 describe("EntitiesQueueProcessor", () => {
   let processor: EntitiesQueueProcessor;
@@ -109,6 +111,31 @@ describe("EntitiesQueueProcessor", () => {
         submissionId: submission.id,
         projectUuid: project.uuid
       });
+    });
+
+    it("creates the project as the user who approved the application", async () => {
+      const user = await UserFactory.create();
+      const frameworkKey = faker.lorem.slug(1) as FrameworkKey;
+      const form = await EntityFormFactory.project().create({ frameworkKey });
+      const framework = await FrameworkFactory.create({ slug: frameworkKey, projectFormUuid: form.uuid });
+      const fp = await FundingProgrammeFactory.create({ frameworkKey: framework.slug });
+      const application = await ApplicationFactory.create({ fundingProgrammeUuid: fp.uuid });
+      await FormSubmissionFactory.create({ applicationId: application.id, status: "approved" });
+
+      let creatingUserId: number | undefined;
+      const projectProcessor = createMock<ProjectProcessor>({
+        create: jest.fn().mockImplementation(async () => {
+          creatingUserId = UserContext.authenticatedUserId;
+          return { uuid: uuidv4() } as Project;
+        })
+      });
+      entitiesService.createEntityProcessor.mockReturnValue(projectProcessor);
+
+      await processor.process({
+        name: CREATE_PROJECT_FOR_APPLICATION,
+        data: { applicationId: application.id, userId: user.id }
+      } as Job);
+      expect(creatingUserId).toBe(user.id);
     });
   });
 });

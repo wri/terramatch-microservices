@@ -341,6 +341,30 @@ describe("EntityStatusUpdate EventProcessor", () => {
       expect(siteReport.status).toBe(APPROVED);
     });
 
+    it("records the admin's decision on the change request", async () => {
+      const user = await UserFactory.create();
+      mockUserContext({ userId: user.id });
+
+      for (const [baseStatus, status] of [
+        [APPROVED, INFORMATION_REQUIRED],
+        [APPROVED, APPROVED]
+      ]) {
+        const project = await ProjectFactory.create({ status: baseStatus });
+        const updateRequest = await UpdateRequestFactory.project(project).create({ status });
+        updateRequest.feedback = "Looks good";
+        await new EntityStatusUpdate(eventService, updateRequest, PENDING_APPROVAL).handle();
+
+        const audits = await AuditStatus.for(project).findAll({ where: { type: "change-request-updated" } });
+        expect(audits).toHaveLength(1);
+        expect(audits[0]).toMatchObject({
+          userId: user.id,
+          comment: "Looks good",
+          oldStatus: PENDING_APPROVAL,
+          newStatus: status
+        });
+      }
+    });
+
     it("sends status update email and checks status", async () => {
       const { id: taskId } = await TaskFactory.create({ status: PENDING_APPROVAL });
       const siteReport = await SiteReportFactory.create({ status: PENDING_APPROVAL, taskId });
@@ -439,7 +463,8 @@ describe("EntityStatusUpdate EventProcessor", () => {
 
       await new EntityStatusUpdate(eventService, submission).handle();
       expect(eventService.entitiesQueue.add).toHaveBeenCalledWith("createProjectForApplication", {
-        applicationId: submission.applicationId
+        applicationId: submission.applicationId,
+        userId: user.id
       });
     });
 
@@ -456,7 +481,8 @@ describe("EntityStatusUpdate EventProcessor", () => {
 
       await new EntityStatusUpdate(eventService, submission).handle();
       expect(eventService.entitiesQueue.add).toHaveBeenCalledWith("createProjectForApplication", {
-        applicationId: submission.applicationId
+        applicationId: submission.applicationId,
+        userId: user.id
       });
     });
 

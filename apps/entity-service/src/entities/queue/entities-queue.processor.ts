@@ -4,9 +4,10 @@ import { Job, Queue } from "bullmq";
 import { EntitiesService } from "../entities.service";
 import { isNumber } from "lodash";
 import { InternalServerErrorException, NotImplementedException } from "@nestjs/common";
-import { Application, FormSubmission } from "@terramatch-microservices/database/entities";
+import { Application, FormSubmission, User } from "@terramatch-microservices/database/entities";
 import { FormSubmissionFeedbackEmail } from "@terramatch-microservices/common/email/form-submission-feedback.email";
 import { TMLogger } from "@terramatch-microservices/common/util/tm-logger";
+import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
 
 export const CREATE_PROJECT_FOR_APPLICATION = "createProjectForApplication";
 
@@ -31,16 +32,28 @@ export class EntitiesQueueProcessor extends WorkerHost {
   async process(job: Job) {
     const { name, data } = job;
     if (name === CREATE_PROJECT_FOR_APPLICATION) {
-      const { applicationId } = data;
+      const { applicationId, userId } = data;
       if (!isNumber(applicationId)) {
         throw new InternalServerErrorException(`Invalid applicationId: ${JSON.stringify(data)}`);
       }
-      await this.createProjectForApplication(data.applicationId);
+      await this.runAsUser(userId, () => this.createProjectForApplication(applicationId));
     } else {
       throw new NotImplementedException(
         `Received unknown job ${name} with data ${JSON.stringify(data)} in entities queue.`
       );
     }
+  }
+
+  /** Runs the work as the user who triggered the job, so it is attributed to them (in audit statuses, for instance). */
+  private async runAsUser(userId: unknown, work: () => Promise<void>) {
+    if (!isNumber(userId)) return await work();
+
+    const user = await User.findOne({ where: { id: userId }, attributes: ["roles", "locale"] });
+    await new Promise<void>((resolve, reject) => {
+      UserContext.use(userId, user?.permissions ?? [], user?.locale ?? "en-US", () => {
+        work().then(resolve, reject);
+      });
+    });
   }
 
   private async createProjectForApplication(applicationId: number) {

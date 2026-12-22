@@ -64,3 +64,4 @@ export { wrapMultiChoiceScalars } from "./2026-12-14-wrapMultiChoiceScalars";
 export { splitFinancialIndicatorQuestions } from "./2026-12-15-splitFinancialIndicatorQuestions";
 export { migrateAuditStatusStatusAndType } from "./2026-12-18-migrateAuditStatusStatusAndType";
 export { backfillAuditStatusUserId } from "./2026-12-18-backfillAuditStatusUserId";
+export { backfillAuditStatusCreators } from "./2026-12-22-backfillAuditStatusCreators";

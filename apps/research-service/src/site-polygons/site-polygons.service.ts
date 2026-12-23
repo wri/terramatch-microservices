@@ -736,7 +736,11 @@ export class SitePolygonsService {
   }
 
   filterEligibleForStatus(status: PolygonStatus, sitePolygons: SitePolygon[]) {
-    return sitePolygons.filter(sitePolygon => isEligibleForStatus(status, sitePolygon));
+    return sitePolygons.filter(
+      sitePolygon =>
+        isEligibleForStatus(status, sitePolygon) &&
+        (status !== POLYGON_APPROVED || sitePolygon.status === POLYGON_PENDING_APPROVAL)
+    );
   }
 
   async enqueuePolygonValidation(

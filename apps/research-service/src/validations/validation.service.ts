@@ -39,7 +39,7 @@ import {
   POLYGON_VALIDATION_PASSED,
   PolygonValidationStatus
 } from "@terramatch-microservices/database/constants";
-import { Op } from "sequelize";
+import { col, fn, Op } from "sequelize";
 import { CreationAttributes } from "sequelize";
 import { validateFeatureCollectionStructure } from "./utils/geojson-structure-validator";
 
@@ -190,6 +190,25 @@ export class ValidationService {
 
   private getCriteriaIdForValidationType(validationType: ValidationType): CriteriaId {
     return VALIDATION_CRITERIA_IDS[validationType];
+  }
+
+  async countValidationStatuses(polygonUuids: string[]): Promise<Record<PolygonValidationStatus, number>> {
+    const counts: Record<PolygonValidationStatus, number> = {
+      [POLYGON_VALIDATION_PASSED]: 0,
+      [POLYGON_VALIDATION_PARTIAL]: 0,
+      [POLYGON_VALIDATION_FAILED]: 0
+    };
+    if (polygonUuids.length === 0) return counts;
+
+    const rows = await SitePolygon.findAll({
+      attributes: ["validationStatus", [fn("COUNT", col("id")), "count"]],
+      where: { polygonUuid: { [Op.in]: polygonUuids }, isActive: true, validationStatus: { [Op.ne]: null } },
+      group: ["validationStatus"]
+    });
+    for (const row of rows) {
+      if (row.validationStatus != null) counts[row.validationStatus] = Number(row.get("count"));
+    }
+    return counts;
   }
 
   async getSitePolygonUuids(siteUuid: string): Promise<string[]> {

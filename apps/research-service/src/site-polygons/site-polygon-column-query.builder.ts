@@ -95,7 +95,10 @@ export class SitePolygonColumnQueryBuilder extends PaginatedQueryBuilder<SitePol
   }
 
   excludeUuids(uuids?: string[]) {
-    return uuids == null || uuids.length === 0 ? this : this.where({ uuid: { [Op.notIn]: uuids } });
+    if (uuids == null || uuids.length === 0) return this;
+
+    const primaryUuids = Subquery.select(SitePolygon, "primaryUuid").in("uuid", uuids).literal;
+    return this.where({ uuid: { [Op.notIn]: uuids }, primaryUuid: { [Op.notIn]: primaryUuids } });
   }
 
   async addSearch(searchTerm: string, fields?: SitePolygonSearchField[]) {

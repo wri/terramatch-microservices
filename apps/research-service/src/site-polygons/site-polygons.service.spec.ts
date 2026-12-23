@@ -1583,18 +1583,28 @@ describe("SitePolygonsService", () => {
   });
 
   describe("filterEligibleForStatus", () => {
-    it("keeps only polygons with a passing validation for approval", async () => {
-      const [passed, partial, failed, notChecked] = await Promise.all([
-        SitePolygonFactory.build({ validationStatus: "passed" }),
-        SitePolygonFactory.build({ validationStatus: "partial" }),
-        SitePolygonFactory.build({ validationStatus: "failed" }),
-        SitePolygonFactory.build({ validationStatus: null })
+    it("keeps only Pending Approval polygons with a passing validation for approval", async () => {
+      const [passed, partial, failed, notChecked, draft, informationRequired, approved] = await Promise.all([
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: "partial" }),
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: "failed" }),
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: null }),
+        SitePolygonFactory.build({ status: "draft", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "information-required", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "approved", validationStatus: "passed" })
       ]);
 
-      expect(service.filterEligibleForStatus("approved", [passed, partial, failed, notChecked])).toEqual([
-        passed,
-        partial
-      ]);
+      expect(
+        service.filterEligibleForStatus("approved", [
+          passed,
+          partial,
+          failed,
+          notChecked,
+          draft,
+          informationRequired,
+          approved
+        ])
+      ).toEqual([passed, partial]);
     });
 
     it("keeps only Draft or Information Required polygons with a passing validation for submission", async () => {

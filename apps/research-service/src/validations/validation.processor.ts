@@ -2,7 +2,12 @@ import { Processor } from "@nestjs/bullmq";
 import { Job } from "bullmq";
 import { TMLogger } from "@terramatch-microservices/common/util/tm-logger";
 import { ValidationService } from "./validation.service";
-import { ValidationType } from "@terramatch-microservices/database/constants";
+import {
+  POLYGON_VALIDATION_FAILED,
+  POLYGON_VALIDATION_PARTIAL,
+  POLYGON_VALIDATION_PASSED,
+  ValidationType
+} from "@terramatch-microservices/database/constants";
 import {
   DelayedJobException,
   DelayedJobWorker
@@ -91,20 +96,7 @@ export class ValidationProcessor extends DelayedJobWorker<ValidationJobData> {
       });
     }
 
-    const document = buildJsonApi(ValidationSummaryDto).addData(
-      siteUuid,
-      populateDto(new ValidationSummaryDto(), {
-        siteUuid: siteUuid,
-        totalPolygons: polygonUuids.length,
-        validatedPolygons: polygonUuids.length,
-        completedAt: new Date()
-      })
-    );
-    return {
-      processedContent: polygonUuids.length,
-      progressMessage: `Completed validation of ${polygonUuids.length} polygons`,
-      payload: document
-    };
+    return await this.completeValidation(siteUuid, siteUuid, polygonUuids);
   }
 
   private async processProjectValidation(job: Job<ProjectValidationJobData>) {
@@ -136,20 +128,7 @@ export class ValidationProcessor extends DelayedJobWorker<ValidationJobData> {
       });
     }
 
-    const document = buildJsonApi(ValidationSummaryDto).addData(
-      `project-${projectId}`,
-      populateDto(new ValidationSummaryDto(), {
-        siteUuid: null,
-        totalPolygons: polygonUuids.length,
-        validatedPolygons: polygonUuids.length,
-        completedAt: new Date()
-      })
-    );
-    return {
-      processedContent: polygonUuids.length,
-      progressMessage: `Completed validation of ${polygonUuids.length} polygons`,
-      payload: document
-    };
+    return await this.completeValidation(`project-${projectId}`, null, polygonUuids);
   }
 
   private async processPolygonValidation(job: Job<PolygonValidationJobData>) {
@@ -191,12 +170,20 @@ export class ValidationProcessor extends DelayedJobWorker<ValidationJobData> {
       });
     }
 
+    return await this.completeValidation(siteUuid ?? "auto", siteUuid ?? null, polygonUuids);
+  }
+
+  private async completeValidation(id: string, siteUuid: string | null, polygonUuids: string[]) {
+    const counts = await this.validationService.countValidationStatuses(polygonUuids);
     const document = buildJsonApi(ValidationSummaryDto).addData(
-      siteUuid ?? "auto",
+      id,
       populateDto(new ValidationSummaryDto(), {
-        siteUuid: siteUuid ?? null,
+        siteUuid,
         totalPolygons: polygonUuids.length,
         validatedPolygons: polygonUuids.length,
+        passedPolygons: counts[POLYGON_VALIDATION_PASSED],
+        partialPolygons: counts[POLYGON_VALIDATION_PARTIAL],
+        failedPolygons: counts[POLYGON_VALIDATION_FAILED],
         completedAt: new Date()
       })
     );

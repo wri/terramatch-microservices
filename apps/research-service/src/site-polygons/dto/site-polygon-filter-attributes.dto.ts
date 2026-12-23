@@ -198,7 +198,7 @@ export class SitePolygonSelectionAttributes extends IntersectionType(
     isArray: true,
     type: String,
     required: false,
-    description: "Site polygon UUIDs to leave out of the selection."
+    description: "Site polygon UUIDs to leave out of the selection. Every version of these polygons is left out."
   })
   @IsOptional()
   @IsArray()

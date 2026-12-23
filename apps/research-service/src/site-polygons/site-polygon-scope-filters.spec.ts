@@ -51,6 +51,17 @@ describe("findSitePolygonSelection", () => {
     expect(result.map(({ uuid }) => uuid)).toEqual([kept.uuid]);
   });
 
+  it("leaves out an excluded polygon that was edited after it was excluded", async () => {
+    const { site } = await createProjectSites();
+    const kept = await SitePolygonFactory.create({ siteUuid: site.uuid });
+    const excluded = await SitePolygonFactory.create({ siteUuid: site.uuid, isActive: false });
+    await SitePolygonFactory.create({ siteUuid: site.uuid, primaryUuid: excluded.primaryUuid });
+
+    const result = await findSitePolygonSelection({ siteUuids: [site.uuid], excludeUuids: [excluded.uuid] }, ["uuid"]);
+
+    expect(result.map(({ uuid }) => uuid)).toEqual([kept.uuid]);
+  });
+
   it("loads only the requested attributes", async () => {
     const { site } = await createProjectSites();
     await SitePolygonFactory.create({ siteUuid: site.uuid });

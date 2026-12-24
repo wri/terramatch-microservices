@@ -15,7 +15,8 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface
 } from "class-validator";
-import { DeleteDataDto, JsonApiBulkBodyDto } from "@terramatch-microservices/common/util/json-api-update-dto";
+import { DeleteDataDto } from "@terramatch-microservices/common/util/json-api-update-dto";
+import { SitePolygonListOrSelectionBodyDto } from "./site-polygon-filter-attributes.dto";
 import {
   SITE_POLYGON_DISTRIBUTIONS,
   SITE_POLYGON_PRACTICES,
@@ -125,17 +126,9 @@ export class SitePolygonBulkAttributeChangesDto {
   numTrees?: number;
 }
 
-export class SitePolygonBulkAttributeUpdateBodyDto extends JsonApiBulkBodyDto(
+export class SitePolygonBulkAttributeUpdateBodyDto extends SitePolygonListOrSelectionBodyDto(
   class SitePolygonBulkAttributeUpdateData extends DeleteDataDto({ type: "sitePolygons", id: "uuid" }) {},
-  {
-    minSize: 1,
-    minSizeMessage: "At least one site polygon must be provided",
-    description: "Array of site polygon resource identifiers to update",
-    example: [
-      { type: "sitePolygons", id: "123e4567-e89b-12d3-a456-426614174000" },
-      { type: "sitePolygons", id: "123e4567-e89b-12d3-a456-426614174001" }
-    ]
-  }
+  { description: "Site polygon resource identifiers to update." }
 ) {
   @IsNotEmptyObject({}, { message: "attributeChanges must contain at least one field to update" })
   @Validate(IsBulkAttributeChangesConstraint)
@@ -143,7 +136,7 @@ export class SitePolygonBulkAttributeUpdateBodyDto extends JsonApiBulkBodyDto(
   @Type(() => SitePolygonBulkAttributeChangesDto)
   @ApiProperty({
     description:
-      "Attribute values applied to every site polygon in data. At least one field must be provided. " +
+      "Attribute values applied to every site polygon in data or selection. At least one field must be provided. " +
       "Omitted fields are inherited from each polygon's active version.",
     type: SitePolygonBulkAttributeChangesDto
   })

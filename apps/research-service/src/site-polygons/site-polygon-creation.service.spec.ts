@@ -374,6 +374,9 @@ describe("SitePolygonCreationService", () => {
 
       expect(result.data).toHaveLength(2);
       expect(polygonGeometryService.createGeometriesFromFeatures).toHaveBeenCalled();
+      expect(SitePolygon.update).toHaveBeenCalledTimes(1);
+      const [{ polyName }] = (SitePolygon.update as jest.Mock).mock.calls[0];
+      expect(result.data.map(sitePolygon => sitePolygon.polyName)).toEqual([polyName, polyName]);
     });
 
     it("should group polygons by site and geometry type", async () => {

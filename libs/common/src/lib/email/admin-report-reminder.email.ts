@@ -2,7 +2,7 @@
 import { EmailSender } from "./email-sender";
 import { EmailService } from "./email.service";
 import { AdminReminderEmailData } from "./email.processor";
-import { ENTITY_MODELS } from "@terramatch-microservices/database/constants/entities";
+import { ENTITY_MODELS, getViewLinkPath } from "@terramatch-microservices/database/constants/entities";
 import {
   NurseryReport,
   ProjectReport,
@@ -109,7 +109,7 @@ export class AdminReportReminderEmail extends EmailSender<AdminReminderEmailData
         { association: parentAssociation, attributes: ["name"] },
         {
           association: "task",
-          attributes: ["uuid", "projectId"],
+          attributes: ["projectId"],
           include: [{ association: "project", attributes: ["uuid"] }]
         }
       ]
@@ -154,7 +154,7 @@ export class AdminReportReminderEmail extends EmailSender<AdminReminderEmailData
     return {
       entityModelName,
       entityStatus: entity.status ?? "",
-      callbackUrl: `/project/${task.project.uuid}/reporting-task/${task.uuid}`,
+      callbackUrl: getViewLinkPath(entity),
       projectId
     };
   }

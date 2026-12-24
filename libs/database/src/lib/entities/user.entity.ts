@@ -39,10 +39,18 @@ import { FrameworkKey } from "../constants";
 import { InternalServerErrorException } from "@nestjs/common";
 import { JsonColumn } from "../decorators/json-column.decorator";
 import { getPermissionsForRoles, Permission } from "../constants/permissions";
+import { MediaConfiguration } from "../constants/media-owners";
+import { removeMedia } from "../hooks/remove-media";
 
-@Table({ tableName: "users", underscored: true, paranoid: true })
+type UserMedia = "profileImage";
+
+@Table({ tableName: "users", underscored: true, paranoid: true, hooks: { afterDestroy: removeMedia } })
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
   static readonly LARAVEL_TYPE = "App\\Models\\V2\\User";
+
+  static readonly MEDIA: Record<UserMedia, MediaConfiguration> = {
+    profileImage: { dbCollection: "profile_image", multiple: false, validation: "logo-image" }
+  };
 
   static get sql() {
     if (User.sequelize == null) {

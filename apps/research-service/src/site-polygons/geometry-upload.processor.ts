@@ -17,7 +17,7 @@ import { SitePolygon } from "@terramatch-microservices/database/entities";
 import { Op } from "sequelize";
 import { BadRequestException } from "@nestjs/common";
 import { validateSitePolygonProperties } from "./utils/site-polygon-property-validator";
-import { convertPropertiesToAttributeChanges } from "./utils/attribute-changes-converter";
+import { convertPropertiesToAttributeChanges, versionPolyName } from "./utils/attribute-changes-converter";
 import { CriteriaId, ValidationType } from "@terramatch-microservices/database/constants";
 
 export interface GeometryUploadJobData {
@@ -288,14 +288,7 @@ export class GeometryUploadProcessor extends DelayedJobWorker<GeometryUploadJobD
           const validatedProperties = validateSitePolygonProperties(allProperties);
           const attributeChanges = convertPropertiesToAttributeChanges(validatedProperties);
 
-          const uploadedPolyName = attributeChanges.polyName;
-          const basePolyName = basePolygon.polyName ?? null;
-
-          if (uploadedPolyName != null && uploadedPolyName.length > 0 && uploadedPolyName !== basePolyName) {
-            attributeChanges.polyName = uploadedPolyName;
-          } else {
-            attributeChanges.polyName = basePolyName != null ? `${basePolyName} (new)` : " (new)";
-          }
+          attributeChanges.polyName = versionPolyName(attributeChanges.polyName, basePolygon.polyName);
 
           const customAttributes = matchedPerFeature[i];
           if (customAttributes != null) {

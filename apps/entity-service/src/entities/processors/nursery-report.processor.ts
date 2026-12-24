@@ -174,7 +174,7 @@ export class NurseryReportProcessor extends ReportProcessor<
           include: [
             {
               association: "project",
-              attributes: ["id", "uuid", "name"],
+              attributes: ["id", "uuid", "name", "cohort", "frameworkKey"],
               include: [{ association: "organisation", attributes: ["uuid", "name"] }]
             }
           ]
@@ -286,6 +286,8 @@ export class NurseryReportProcessor extends ReportProcessor<
     const projectReportUuid =
       (await ProjectReport.findOne({ where: { taskId: nurseryReport.taskId }, attributes: ["uuid"] }))?.uuid ?? null;
     const dto = new NurseryReportFullDto(nurseryReport, {
+      analyticsFrameworkKey: nurseryReport.frameworkKey ?? nurseryReport.nursery?.project?.frameworkKey ?? null,
+      cohort: nurseryReport.nursery?.project?.cohort ?? null,
       ...(await this.getFeedback(nurseryReport)),
 
       reportTitle,

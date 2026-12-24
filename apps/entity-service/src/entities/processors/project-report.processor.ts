@@ -171,7 +171,7 @@ export class ProjectReportProcessor extends ReportProcessor<
       include: [
         {
           association: "project",
-          attributes: ["uuid", "name", "country"],
+          attributes: ["uuid", "name", "country", "cohort", "frameworkKey"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "user", attributes: ["uuid", "firstName", "lastName"] },
@@ -283,6 +283,8 @@ export class ProjectReportProcessor extends ReportProcessor<
     );
 
     const dto = new ProjectReportFullDto(projectReport, {
+      analyticsFrameworkKey: projectReport.frameworkKey ?? projectReport.project?.frameworkKey ?? null,
+      cohort: projectReport.project?.cohort ?? null,
       ...(await this.getFeedback(projectReport)),
       ...(await this.getTaskDependentAggregates(projectReport.id, projectReport.taskId)),
       ...(await this.getDemographicDescriptions(projectReport)),

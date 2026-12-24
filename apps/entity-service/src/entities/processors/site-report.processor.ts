@@ -202,7 +202,7 @@ export class SiteReportProcessor extends ReportProcessor<
           include: [
             {
               association: "project",
-              attributes: ["id", "uuid", "name"],
+              attributes: ["id", "uuid", "name", "cohort", "frameworkKey"],
               include: [{ association: "organisation", attributes: ["uuid", "name"] }]
             }
           ]
@@ -354,6 +354,8 @@ export class SiteReportProcessor extends ReportProcessor<
       (await ProjectReport.findOne({ where: { taskId: siteReport.taskId }, attributes: ["uuid"] }))?.uuid ?? null;
 
     const dto = new SiteReportFullDto(siteReport, {
+      analyticsFrameworkKey: siteReport.frameworkKey ?? siteReport.site?.project?.frameworkKey ?? null,
+      cohort: siteReport.site?.project?.cohort ?? null,
       ...(await this.getFeedback(siteReport)),
       ...(await this.getDemographicDescriptions(siteReport)),
       reportTitle,

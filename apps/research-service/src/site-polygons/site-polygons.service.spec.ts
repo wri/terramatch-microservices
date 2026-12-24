@@ -1352,7 +1352,27 @@ describe("SitePolygonsService", () => {
         status: "draft"
       } as InferCreationAttributes<AuditStatus>);
 
+      const statusComment = await AuditStatus.create({
+        auditableType: SitePolygon.LARAVEL_TYPE,
+        auditableId: baseVersion.id,
+        type: "status",
+        status: "approved",
+        oldStatus: "pending-approval",
+        newStatus: "approved",
+        comment: "Written with the status change"
+      } as InferCreationAttributes<AuditStatus>);
+
       await service.deleteSingleVersion(baseVersion.uuid);
+
+      await statusComment.reload();
+      expect(statusComment).toMatchObject({
+        auditableId: middleVersion.id,
+        type: "comment",
+        comment: "Written with the status change",
+        oldStatus: null,
+        newStatus: null,
+        deletedAt: null
+      });
 
       await comment.reload();
       expect(comment.auditableId).toBe(middleVersion.id);
@@ -1563,18 +1583,28 @@ describe("SitePolygonsService", () => {
   });
 
   describe("filterEligibleForStatus", () => {
-    it("keeps only polygons with a passing validation for approval", async () => {
-      const [passed, partial, failed, notChecked] = await Promise.all([
-        SitePolygonFactory.build({ validationStatus: "passed" }),
-        SitePolygonFactory.build({ validationStatus: "partial" }),
-        SitePolygonFactory.build({ validationStatus: "failed" }),
-        SitePolygonFactory.build({ validationStatus: null })
+    it("keeps only Pending Approval polygons with a passing validation for approval", async () => {
+      const [passed, partial, failed, notChecked, draft, informationRequired, approved] = await Promise.all([
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: "partial" }),
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: "failed" }),
+        SitePolygonFactory.build({ status: "pending-approval", validationStatus: null }),
+        SitePolygonFactory.build({ status: "draft", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "information-required", validationStatus: "passed" }),
+        SitePolygonFactory.build({ status: "approved", validationStatus: "passed" })
       ]);
 
-      expect(service.filterEligibleForStatus("approved", [passed, partial, failed, notChecked])).toEqual([
-        passed,
-        partial
-      ]);
+      expect(
+        service.filterEligibleForStatus("approved", [
+          passed,
+          partial,
+          failed,
+          notChecked,
+          draft,
+          informationRequired,
+          approved
+        ])
+      ).toEqual([passed, partial]);
     });
 
     it("keeps only Draft or Information Required polygons with a passing validation for submission", async () => {
@@ -1627,6 +1657,31 @@ describe("SitePolygonsService", () => {
         ],
         { transaction: expect.anything() }
       );
+    });
+
+    it("should keep the comment on the same audit row as the status change", async () => {
+      const user = await UserFactory.create();
+      const sitePolygon = await SitePolygonFactory.create({ status: "pending-approval", validationStatus: "passed" });
+      await AuditStatus.destroy({ where: { auditableId: sitePolygon.id }, force: true });
+
+      await service.updateBulkStatus(
+        "information-required",
+        [{ type: "sitePolygons", id: sitePolygon.uuid }],
+        "Please fix the overlap",
+        user
+      );
+
+      const audits = await AuditStatus.for(sitePolygon).findAll();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({
+        type: "status",
+        comment: "Please fix the overlap",
+        status: "information-required",
+        oldStatus: "pending-approval",
+        newStatus: "information-required",
+        userId: user.id,
+        createdBy: user.emailAddress
+      });
     });
 
     it("should roll back the status change when the audit records cannot be written", async () => {

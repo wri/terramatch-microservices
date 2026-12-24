@@ -265,7 +265,7 @@ export class DisturbanceReportProcessor extends ReportProcessor<
       include: [
         {
           association: "project",
-          attributes: ["id", "uuid", "name", "country"],
+          attributes: ["id", "uuid", "name", "country", "cohort", "frameworkKey"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "createdByUser", attributes: ["id", "uuid", "firstName", "lastName"] }
@@ -385,6 +385,8 @@ export class DisturbanceReportProcessor extends ReportProcessor<
     const disturbanceEndDate = entries.find(entry => entry.name === "disturbance-end-date")?.value;
     const mediaCollection = await Media.for(disturbanceReport).findAll();
     const dto = new DisturbanceReportFullDto(disturbanceReport, {
+      analyticsFrameworkKey: disturbanceReport.frameworkKey ?? disturbanceReport.project?.frameworkKey ?? null,
+      cohort: disturbanceReport.project?.cohort ?? null,
       ...(await this.getFeedback(disturbanceReport)),
       reportId: disturbanceReport.id,
       entries,

@@ -1,9 +1,4 @@
-import {
-  CREATE_PROJECT_FOR_APPLICATION,
-  EntitiesQueueProcessor,
-  GENERATE_APPLICATION_EXPORT,
-  GENERATE_FRAMEWORK_ENTITY_EXPORT
-} from "./entities-queue.processor";
+import { CREATE_PROJECT_FOR_APPLICATION, EntitiesQueueProcessor } from "./entities-queue.processor";
 import { Test } from "@nestjs/testing";
 import { EntitiesService } from "../entities.service";
 import { createMock, DeepMocked } from "@golevelup/ts-jest";
@@ -15,18 +10,18 @@ import {
   EntityFormFactory,
   FormSubmissionFactory,
   FrameworkFactory,
-  FundingProgrammeFactory
+  FundingProgrammeFactory,
+  UserFactory
 } from "@terramatch-microservices/database/factories";
 import { faker } from "@faker-js/faker";
 import { FrameworkKey } from "@terramatch-microservices/database/constants";
-import { Project, SavedExport } from "@terramatch-microservices/database/entities";
+import { Project } from "@terramatch-microservices/database/entities";
 import { ProjectProcessor } from "../processors";
-import { FormsService } from "../../forms/forms.service";
+import { UserContext } from "@terramatch-microservices/common/contexts/user.context";
 
 describe("EntitiesQueueProcessor", () => {
   let processor: EntitiesQueueProcessor;
   let entitiesService: DeepMocked<EntitiesService>;
-  let formsService: DeepMocked<FormsService>;
   let emailQueue: DeepMocked<Queue>;
 
   beforeEach(async () => {
@@ -34,7 +29,6 @@ describe("EntitiesQueueProcessor", () => {
       providers: [
         EntitiesQueueProcessor,
         { provide: EntitiesService, useValue: (entitiesService = createMock<EntitiesService>()) },
-        { provide: FormsService, useValue: (formsService = createMock<FormsService>()) },
         { provide: getQueueToken("email"), useValue: (emailQueue = createMock<Queue>()) }
       ]
     }).compile();
@@ -118,55 +112,30 @@ describe("EntitiesQueueProcessor", () => {
         projectUuid: project.uuid
       });
     });
-  });
 
-  describe("generateFrameworkEntityExport", () => {
-    it("throws if the framework key or entity type is missing", async () => {
-      await expect(
-        processor.process({
-          name: GENERATE_FRAMEWORK_ENTITY_EXPORT,
-          data: { frameworkKey: "terrafund-non-profits" }
-        } as Job)
-      ).rejects.toThrow('Invalid frameworkKey or entityType: {"frameworkKey":"terrafund-non-profits"}');
+    it("creates the project as the user who approved the application", async () => {
+      const user = await UserFactory.create();
+      const frameworkKey = faker.lorem.slug(1) as FrameworkKey;
+      const form = await EntityFormFactory.project().create({ frameworkKey });
+      const framework = await FrameworkFactory.create({ slug: frameworkKey, projectFormUuid: form.uuid });
+      const fp = await FundingProgrammeFactory.create({ frameworkKey: framework.slug });
+      const application = await ApplicationFactory.create({ fundingProgrammeUuid: fp.uuid });
+      await FormSubmissionFactory.create({ applicationId: application.id, status: "approved" });
 
-      await expect(
-        processor.process({ name: GENERATE_FRAMEWORK_ENTITY_EXPORT, data: { entityType: "projects" } } as Job)
-      ).rejects.toThrow('Invalid frameworkKey or entityType: {"entityType":"projects"}');
-    });
+      let creatingUserId: number | undefined;
+      const projectProcessor = createMock<ProjectProcessor>({
+        create: jest.fn().mockImplementation(async () => {
+          creatingUserId = UserContext.authenticatedUserId;
+          return { uuid: uuidv4() } as Project;
+        })
+      });
+      entitiesService.createEntityProcessor.mockReturnValue(projectProcessor);
 
-    it("calls exportAll on the processor", async () => {
-      const exportAll = jest.fn();
-      entitiesService.createEntityProcessor.mockReturnValue({ exportAll } as unknown as ProjectProcessor);
       await processor.process({
-        name: GENERATE_FRAMEWORK_ENTITY_EXPORT,
-        data: { frameworkKey: "terrafund-non-profits", entityType: "projects" }
+        name: CREATE_PROJECT_FOR_APPLICATION,
+        data: { applicationId: application.id, userId: user.id }
       } as Job);
-      expect(exportAll).toHaveBeenCalled();
-    });
-  });
-
-  describe("generateApplicationExport", () => {
-    it("throws if the funding programme id is missing", async () => {
-      await expect(processor.process({ name: GENERATE_APPLICATION_EXPORT, data: {} } as Job)).rejects.toThrow(
-        "Invalid fundingProgrammeId: {}"
-      );
-    });
-
-    it("throws if the funding programme is not found", async () => {
-      await expect(
-        processor.process({ name: GENERATE_APPLICATION_EXPORT, data: { fundingProgrammeId: -1 } } as Job)
-      ).rejects.toThrow("Funding programme not found: -1");
-    });
-
-    it("calls the service and records a saved export", async () => {
-      const fp = await FundingProgrammeFactory.create();
-      const name = `${faker.lorem.slug()}.csv`;
-      formsService.exportApplications.mockResolvedValue(name);
-      await processor.process({ name: GENERATE_APPLICATION_EXPORT, data: { fundingProgrammeId: fp.id } } as Job);
-      expect(formsService.exportApplications).toHaveBeenCalledWith(expect.objectContaining({ id: fp.id }));
-      const latest = await SavedExport.findOne({ order: [["id", "DESC"]] });
-      expect(latest?.name).toBe(name);
-      expect(latest?.fundingProgrammeId).toBe(fp.id);
+      expect(creatingUserId).toBe(user.id);
     });
   });
 });

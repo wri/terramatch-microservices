@@ -45,10 +45,11 @@ import {
   PolygonStatus,
   ValidationType
 } from "@terramatch-microservices/database/constants";
+import { sanitizePolygonName } from "@terramatch-microservices/database/util/polygon-name";
 import { isEqual, uniq } from "lodash";
 import { VoronoiService } from "../voronoi/voronoi.service";
 import { GeometryFileProcessingService } from "./geometry-file-processing.service";
-import { convertPropertiesToAttributeChanges } from "./utils/attribute-changes-converter";
+import { convertPropertiesToAttributeChanges, versionPolyName } from "./utils/attribute-changes-converter";
 import { BoundingBoxService } from "../bounding-boxes/bounding-box.service";
 import { GwcTileInvalidationService } from "@terramatch-microservices/common/gwc/gwc-tile-invalidation.service";
 import { TMLogger } from "@terramatch-microservices/common/util/tm-logger";
@@ -916,9 +917,8 @@ export class SitePolygonCreationService {
     userFullName: string | null,
     transaction: Transaction
   ): Promise<void> {
-    if (sitePolygons.length === 0) {
-      return;
-    }
+    const unnamed = sitePolygons.filter(({ polyName }) => polyName == null);
+    if (unnamed.length === 0) return;
 
     const now = new Date();
     const dateFormat = `${now.getDate()}_${now.toLocaleDateString("en-US", {
@@ -929,11 +929,12 @@ export class SitePolygonCreationService {
     )}_${String(now.getSeconds()).padStart(2, "0")}`;
     const suffix = userFullName != null ? `_${userFullName}` : "";
 
-    const polygonsToUpdate = sitePolygons.filter(sp => sp.polyName == null || sp.polyName.trim() === "");
-
-    for (const polygon of polygonsToUpdate) {
-      await SitePolygon.update({ polyName: `${dateFormat}${suffix}` }, { where: { uuid: polygon.uuid }, transaction });
-    }
+    const polyName = `${dateFormat}${suffix}`;
+    await SitePolygon.update(
+      { polyName },
+      { where: { uuid: { [Op.in]: unnamed.map(({ uuid }) => uuid) } }, transaction }
+    );
+    for (const sitePolygon of unnamed) sitePolygon.polyName = polyName;
   }
 
   async validateBulkAttributeUpdate(sitePolygonUuids: string[], attributeChanges: SitePolygonBulkAttributeChangesDto) {
@@ -1145,7 +1146,7 @@ export class SitePolygonCreationService {
 
     if (attributeChanges != null) {
       if ("polyName" in attributeChanges && attributeChanges.polyName !== undefined) {
-        sitePolygonAttributes.polyName = attributeChanges.polyName.length > 0 ? attributeChanges.polyName : null;
+        sitePolygonAttributes.polyName = sanitizePolygonName(attributeChanges.polyName);
       }
 
       if (attributeChanges.plantStart !== undefined) {
@@ -1279,14 +1280,7 @@ export class SitePolygonCreationService {
     const validatedProperties = validateSitePolygonProperties(allProperties);
     const attributeChanges = convertPropertiesToAttributeChanges(validatedProperties);
 
-    const uploadedPolyName = attributeChanges.polyName;
-    const basePolyName = basePolygon.polyName ?? null;
-
-    if (uploadedPolyName != null && uploadedPolyName.length > 0 && uploadedPolyName !== basePolyName) {
-      attributeChanges.polyName = uploadedPolyName;
-    } else {
-      attributeChanges.polyName = basePolyName != null ? `${basePolyName} (new)` : " (new)";
-    }
+    attributeChanges.polyName = versionPolyName(attributeChanges.polyName, basePolygon.polyName);
 
     const versionGeometries: CreateSitePolygonRequestDto[] = [
       {

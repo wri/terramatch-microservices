@@ -156,7 +156,7 @@ export class NurseryProcessor extends EntityProcessor<
       include: [
         {
           association: "project",
-          attributes: ["uuid", "name"],
+          attributes: ["uuid", "name", "cohort", "frameworkKey"],
           include: [{ association: "organisation", attributes: ["name", "uuid"] }]
         }
       ]
@@ -247,6 +247,8 @@ export class NurseryProcessor extends EntityProcessor<
     const treesSeedlingsGrownCount = await this.getTreesSeedlingsGrownCount(nurseryId);
 
     const dto = new NurseryFullDto(nursery, {
+      analyticsFrameworkKey: nursery.frameworkKey ?? nursery.project?.frameworkKey ?? null,
+      cohort: nursery.project?.cohort ?? null,
       ...(await this.getFeedback(nursery)),
 
       seedlingsGrownCount,

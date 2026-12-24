@@ -24,6 +24,7 @@ import {
   NurseryReport,
   ProjectPitch,
   ProjectReport,
+  SitePolygon,
   SiteReport,
   Task,
   UpdateRequest,
@@ -64,7 +65,8 @@ export class EntityStatusUpdate extends EventProcessor {
 
   constructor(
     eventService: EventService,
-    private readonly model: StatusUpdateModel
+    private readonly model: StatusUpdateModel,
+    private readonly previousStatus: string | null = null
   ) {
     super(eventService);
   }
@@ -169,6 +171,17 @@ export class EntityStatusUpdate extends EventProcessor {
 
     await baseModel.save();
 
+    if (updateRequest.status === APPROVED || updateRequest.status === INFORMATION_REQUIRED) {
+      // The admin's decision on the change request. old / new status are the change request's, not the base model's.
+      await AuditStatus.createAudit(
+        baseModel,
+        UserContext.authenticatedUserId,
+        "change-request-updated",
+        updateRequest.feedback ?? null,
+        { oldStatus: this.previousStatus, newStatus: updateRequest.status }
+      );
+    }
+
     if (updateRequest.status !== APPROVED && isReport(baseModel) && hasTaskId(baseModel)) {
       // if we didn't update the base model status, and it's a report, we need to run the task check
       // explicitly.
@@ -236,9 +249,10 @@ export class EntityStatusUpdate extends EventProcessor {
           ? null
           : await submission.$get("stage", { attributes: ["order", "fundingProgrammeId"] });
       if (stage == null || (await stage.isFinalStage())) {
-        // This will send the submission status email when complete.
+        // This will send the submission status email when complete. The project is created as the approving user.
         const { applicationId } = submission;
-        await this.eventService.entitiesQueue.add("createProjectForApplication", { applicationId });
+        const userId = UserContext.authenticatedUserId;
+        await this.eventService.entitiesQueue.add("createProjectForApplication", { applicationId, userId });
         return;
       }
     }
@@ -297,7 +311,8 @@ export class EntityStatusUpdate extends EventProcessor {
 
     this.logger.log(`Creating auditStatus [${JSON.stringify({ model: model.constructor.name, id: model.id })}]`);
 
-    if (comment == null) {
+    // Polygons have no feedback to build a default comment from.
+    if (comment == null && !(model instanceof SitePolygon)) {
       if (model instanceof FormSubmission) {
         if ([REJECTED, APPROVED, INFORMATION_REQUIRED].includes(status)) {
           comment = model.feedback ?? null;
@@ -309,7 +324,9 @@ export class EntityStatusUpdate extends EventProcessor {
       }
     }
     const type = status === INFORMATION_REQUIRED ? "change-request" : "status";
-    await AuditStatus.createAudit(model, UserContext.authenticatedUserId, type, comment);
+    // An update request pending approval is audited on its base model, whose own status didn't change.
+    const statusChange = model === this.model ? { oldStatus: this.previousStatus, newStatus: model.status } : undefined;
+    await AuditStatus.createAudit(model, UserContext.authenticatedUserId, type, comment, statusChange);
   }
 
   private async getNeedsMoreInfoComment() {

@@ -30,7 +30,7 @@ describe("UserCreationService", () => {
   const getRequest = (email: string, role: string) => {
     const userNewRequest = new UserCreateAttributes();
     userNewRequest.emailAddress = email;
-    userNewRequest.password = "secret";
+    userNewRequest.password = "Secret-pass1";
     userNewRequest.firstName = "firstName";
     userNewRequest.lastName = "lastName";
     userNewRequest.roles = [role];
@@ -265,12 +265,30 @@ describe("UserCreationService", () => {
     await expect(service.createNewUser(false, userNewRequest)).rejects.toThrow(InternalServerErrorException);
   });
 
+  it("should reject a signup password that doesn't meet the requirements", async () => {
+    const request = getRequest("weak-password@example.com", "project-developer");
+    request.password = "alllowercase1";
+    const createSpy = jest.spyOn(User, "create");
+
+    await expect(service.createNewUser(false, request)).rejects.toThrow(BadRequestException);
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
   describe("invite-based signup completion", () => {
     const getInviteRequest = (email: string, token: string) => {
       const request = getRequest(email, "project-developer");
       request.token = token;
       return request;
     };
+
+    it("should reject a password that doesn't meet the requirements", async () => {
+      const request = getInviteRequest("test@example.com", "valid-token");
+      request.password = "weak";
+      const findOneSpy = jest.spyOn(PasswordReset, "findOne");
+
+      await expect(service.createNewUser(false, request)).rejects.toThrow(BadRequestException);
+      expect(findOneSpy).not.toHaveBeenCalled();
+    });
 
     it("should throw BadRequestException when token is invalid", async () => {
       const request = getInviteRequest("test@example.com", "invalid-token");

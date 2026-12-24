@@ -1,5 +1,4 @@
 import { BadRequestException } from "@nestjs/common";
-import { Op } from "sequelize";
 import { SitePolygon } from "@terramatch-microservices/database/entities";
 import { batchFindAll } from "@terramatch-microservices/common/util/batch-find-all";
 import { SitePolygonMapIndexQueryDto } from "./dto/site-polygon-map-index-query.dto";
@@ -143,8 +142,7 @@ export async function findSitePolygonSelection(
   if (projectUuids != null) await builder.filterProjectUuids(projectUuids);
   if (siteUuids != null) await builder.filterSiteUuids(siteUuids);
   await applySitePolygonFilters(builder, filters);
-  const exclusions = nonEmpty(excludeUuids);
-  if (exclusions != null) builder.where({ uuid: { [Op.notIn]: exclusions } });
+  builder.excludeUuids(excludeUuids);
 
   const sitePolygons: SitePolygon[] = [];
   for await (const batch of batchFindAll(builder)) {

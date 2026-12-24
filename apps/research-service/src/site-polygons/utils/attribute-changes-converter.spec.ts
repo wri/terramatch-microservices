@@ -1,4 +1,4 @@
-import { convertPropertiesToAttributeChanges } from "./attribute-changes-converter";
+import { convertPropertiesToAttributeChanges, versionPolyName } from "./attribute-changes-converter";
 import { SitePolygon } from "@terramatch-microservices/database/entities";
 
 describe("AttributeChangesConverter", () => {
@@ -262,6 +262,21 @@ describe("AttributeChangesConverter", () => {
       const result = convertPropertiesToAttributeChanges(properties);
 
       expect(result).toEqual({});
+    });
+  });
+
+  describe("versionPolyName", () => {
+    it.each([
+      ["a new name", "South Field", "North Field", "South Field"],
+      ["a new name, sanitized", "  South\u00A0Field ", "North Field", "South Field"],
+      ["the same name", "North Field", "North Field", "North Field (new)"],
+      ["a name that differs only by whitespace", "North  Field\u200B", "North Field", "North Field (new)"],
+      ["an unsanitized base name", "North Field", "North  Field", "North Field (new)"],
+      ["no uploaded name", undefined, "North Field", "North Field (new)"],
+      ["a blank uploaded name", " \t", "North Field", "North Field (new)"],
+      ["no uploaded or base name", undefined, null, "(new)"]
+    ])("handles %s", (_, uploadedName, baseName, expected) => {
+      expect(versionPolyName(uploadedName, baseName)).toBe(expected);
     });
   });
 });

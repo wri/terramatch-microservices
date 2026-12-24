@@ -5,6 +5,7 @@ export * from "./polygon-data-submission";
 export * from "./project-qa-status";
 export * from "./polygon-status";
 export * from "./polygon-validation-status";
+export * from "./financial-indicators";
 export * from "./landscapes";
 export * from "./organisations";
 export * from "./framework";

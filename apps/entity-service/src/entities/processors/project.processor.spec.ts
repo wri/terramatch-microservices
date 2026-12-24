@@ -1313,6 +1313,10 @@ describe("ProjectProcessor", () => {
       const handoff = audits.filter(a => a.type === "polygon-data-submission" || a.type === "ready-for-baseline");
       expect(handoff.length).toBe(2);
       expect(handoff.map(a => a.comment)).toEqual(["verified", "verified"]);
+      expect(handoff.map(({ oldStatus, newStatus }) => ({ oldStatus, newStatus }))).toEqual([
+        { oldStatus: "no-polygons-submitted", newStatus: "all-polygons-received" },
+        { oldStatus: "no", newStatus: "yes" }
+      ]);
     });
 
     it("records audits when project QA status fields change", async () => {

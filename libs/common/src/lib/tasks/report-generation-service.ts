@@ -254,8 +254,7 @@ export class ReportGenerationService {
         year: indicator.year,
         collection: indicator.collection,
         amount: indicator.amount,
-        description: indicator.description,
-        exchangeRate: indicator.exchangeRate
+        description: indicator.description
       });
 
       const documentation = orgDocumentation.filter(({ modelId }) => modelId === indicator.id);

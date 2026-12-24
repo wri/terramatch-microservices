@@ -140,8 +140,7 @@ export function financialIndicatorsCollector(
               collection: dto.collection,
               amount: dto.amount,
               year: dto.year,
-              description: dto.description,
-              exchangeRate: dto.exchangeRate
+              description: dto.description
             });
           } else {
             const creationUuid =
@@ -156,8 +155,7 @@ export function financialIndicatorsCollector(
               collection: dto.collection,
               amount: dto.amount,
               year: dto.year,
-              description: dto.description,
-              exchangeRate: dto.exchangeRate
+              description: dto.description
             });
           }
         })

@@ -27,9 +27,6 @@ export class FinancialIndicatorDto extends AssociationDto {
   @ApiProperty({ nullable: true, type: Number })
   amount: number | null;
 
-  @ApiProperty({ nullable: true, type: Number })
-  exchangeRate: number | null;
-
   @ApiProperty()
   year: number;
 

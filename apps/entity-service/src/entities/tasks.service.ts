@@ -28,12 +28,16 @@ import { TaskUpdateAttributes } from "./dto/task-update.dto";
 import { filter, groupBy, uniq } from "lodash";
 import { TaskFullDto, TaskLightDto } from "@terramatch-microservices/common/dto/task.dto";
 import { isNotNull } from "@terramatch-microservices/database/types/array";
+import { filteredTasksSubquery, reportNeedsAction } from "./report-filters";
 
 const FILTER_PROPS = {
   status: "status",
   frameworkKey: "$project.framework_key$",
   projectUuid: "$project.uuid$"
 };
+
+const getNeedsActionCount = ({ projectReport, siteReports, nurseryReports }: Task) =>
+  [projectReport, ...(siteReports ?? []), ...(nurseryReports ?? [])].filter(isNotNull).filter(reportNeedsAction).length;
 
 @Injectable()
 export class TasksService {
@@ -69,7 +73,7 @@ export class TasksService {
       { association: "organisation", attributes: ["name"], required: true },
       // Project framework key is required for the policy (see task.policy.ts `frameworkKey` checks,
       // and the `get frameworkKey` method in task.entity.ts
-      { association: "project", attributes: ["name", "frameworkKey"], required: true }
+      { association: "project", attributes: ["uuid", "name", "frameworkKey"], required: true }
     ]);
 
     const permissions = this.policyService.permissions;
@@ -107,6 +111,12 @@ export class TasksService {
       }
     }
 
+    if (query.needsAction === true) {
+      const reportFilter = this.entitiesService.reportFilter({ needsAction: true });
+      if (reportFilter == null) return { tasks: [], total: 0 };
+      builder.where({ id: { [Op.in]: filteredTasksSubquery(reportFilter).literal } });
+    }
+
     if (query.sort?.field != null) {
       if (["dueAt", "updatedAt", "status"].includes(query.sort.field)) {
         builder.order([[query.sort.field, query.sort.direction ?? "ASC"]]);
@@ -127,7 +137,7 @@ export class TasksService {
         { association: "organisation", attributes: ["name"], required: true },
         // Project framework key is required for the policy (see task.policy.ts `frameworkKey` checks,
         // and the `get frameworkKey` method in task.entity.ts
-        { association: "project", attributes: ["name", "frameworkKey"], required: true }
+        { association: "project", attributes: ["uuid", "name", "frameworkKey"], required: true }
       ]
     });
     if (task == null) throw new NotFoundException();
@@ -136,7 +146,9 @@ export class TasksService {
   }
 
   async addLightTaskDto(document: DocumentBuilder, task: Task, sideloads: TaskSideload[]) {
-    const resource = document.addData(task.uuid, new TaskLightDto(task));
+    await this.loadReports([task]);
+    const needsActionCount = getNeedsActionCount(task);
+    const resource = document.addData(task.uuid, new TaskLightDto(task, { needsActionCount }));
     await this.sideloadReports(document, resource, task, uniq(sideloads));
 
     return document;
@@ -149,7 +161,9 @@ export class TasksService {
         .siteReports(SiteReport.approvedIdsForTaskSubquery(task.id))
         .sum("amount")) ?? 0;
 
-    const taskResource = document.addData(task.uuid, new TaskFullDto(task, { treesPlantedCount }));
+    await this.loadReports([task]);
+    const needsActionCount = getNeedsActionCount(task);
+    const taskResource = document.addData(task.uuid, new TaskFullDto(task, { treesPlantedCount, needsActionCount }));
     await this.sideloadReports(document, taskResource, task);
 
     return document;
@@ -300,8 +314,6 @@ export class TasksService {
     task: Task,
     sideloadTypes?: TaskSideload[]
   ) {
-    await this.loadReports([task]);
-
     const getRelations = async (entityType: TaskSideload) => {
       const relations: { id: string; type: string }[] = [];
       const reports = ((entityType === "projectReports" ? [task.projectReport] : task[entityType]) ?? []).filter(

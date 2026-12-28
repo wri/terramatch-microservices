@@ -6,15 +6,18 @@ import { HybridSupportDto, HybridSupportProps } from "./hybrid-support.dto";
 
 @JsonApiDto({ type: "tasks" })
 export class TaskLightDto extends HybridSupportDto {
-  constructor(task?: Task) {
+  constructor(task?: Task, props?: HybridSupportProps<TaskLightDto, Task>) {
     super();
-    if (task != null) {
-      populateDto<TaskLightDto, Task>(this, task, { lightResource: true });
+    if (task != null && props != null) {
+      populateDto<TaskLightDto, Task>(this, task, { lightResource: true, ...props });
     }
   }
 
   @ApiProperty()
   uuid: string;
+
+  @ApiProperty()
+  projectUuid: string;
 
   @ApiProperty()
   projectName: string;
@@ -33,6 +36,12 @@ export class TaskLightDto extends HybridSupportDto {
 
   @ApiProperty()
   updatedAt: Date;
+
+  @ApiProperty({
+    description:
+      "The number of project, site and nursery reports in this task that need action from the project developer: due, draft or information required, or approved with an information required change request."
+  })
+  needsActionCount: number;
 }
 
 export class TaskFullDto extends TaskLightDto {

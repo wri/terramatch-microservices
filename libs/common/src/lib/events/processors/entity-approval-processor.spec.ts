@@ -208,10 +208,8 @@ describe("EntityApprovalProcessor", () => {
       expect(orgIndicators[0].deletedAt).toBeNull();
       expect(orgIndicators[1].deletedAt).not.toBeNull();
       expect(allOrgIndicators.length).toBe(reportIndicators.length);
-      for (const { year, collection, amount, description, exchangeRate } of reportIndicators) {
-        expect(allOrgIndicators).toContainEqual(
-          expect.objectContaining({ collection, year, amount, description, exchangeRate })
-        );
+      for (const { year, collection, amount, description } of reportIndicators) {
+        expect(allOrgIndicators).toContainEqual(expect.objectContaining({ collection, year, amount, description }));
       }
     });
 

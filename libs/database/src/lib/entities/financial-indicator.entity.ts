@@ -86,10 +86,6 @@ export class FinancialIndicator extends Model<
   @Column(TEXT)
   declare description: string | null;
 
-  @AllowNull
-  @Column(DECIMAL(15, 2))
-  declare exchangeRate: number | null;
-
   @BelongsTo(() => Organisation)
   declare organisation: NonAttribute<Organisation | null>;
 

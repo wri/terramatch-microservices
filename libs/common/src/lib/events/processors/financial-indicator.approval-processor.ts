@@ -32,7 +32,7 @@ export const FinancialIndicatorApprovalProcessor: EntityApprovalProcessor = {
     // very often, so we just run through them sequentially.
     await Promise.all(
       reportIndicators.map(async reportIndicator => {
-        const { year, collection, amount, description, exchangeRate } = reportIndicator;
+        const { year, collection, amount, description } = reportIndicator;
         let orgIndicator = orgIndicators.find(
           orgIndicator => orgIndicator.year === year && orgIndicator.collection === collection
         );
@@ -42,11 +42,10 @@ export const FinancialIndicatorApprovalProcessor: EntityApprovalProcessor = {
             year,
             collection,
             amount,
-            description,
-            exchangeRate
+            description
           });
         } else {
-          await orgIndicator.update({ amount, description, exchangeRate });
+          await orgIndicator.update({ amount, description });
         }
 
         orgIndicatorKeepIds.push(orgIndicator.id);

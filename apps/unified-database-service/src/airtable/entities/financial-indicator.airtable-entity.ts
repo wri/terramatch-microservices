@@ -24,8 +24,7 @@ const COLUMNS: ColumnMapping<FinancialIndicator, FinancialIndicatorAssociations>
   "amount",
   "description",
   associatedValueColumn("organisationUuid", "organisationId"),
-  associatedValueColumn("financialReportUuid", "financialReportId"),
-  "exchangeRate"
+  associatedValueColumn("financialReportUuid", "financialReportId")
 ];
 
 export class FinancialIndicatorEntity extends AirtableEntity<FinancialIndicator, FinancialIndicatorAssociations> {

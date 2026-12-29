@@ -66,6 +66,7 @@ import { addOrganisationAnswers } from "./202611121200-add-organisation-answers"
 import { makeRsTreeCountCountsNullable } from "./202611131200-make-rs-tree-count-counts-nullable";
 import { addRsTreeCountProjectPhase } from "./202612141200-add-rs-tree-count-project-phase";
 import { cleanUpAuditStatuses } from "./202612181200-clean-up-audit-statuses";
+import { removeFinancialIndicatorExchangeRate } from "./202612241200-remove-financial-indicator-exchange-rate";
 
 export const migrations: RunnableMigration<QueryInterface>[] = [
   removeOrgConsortium,
@@ -133,5 +134,6 @@ export const migrations: RunnableMigration<QueryInterface>[] = [
   addOrganisationAnswers,
   makeRsTreeCountCountsNullable,
   addRsTreeCountProjectPhase,
-  cleanUpAuditStatuses
+  cleanUpAuditStatuses,
+  removeFinancialIndicatorExchangeRate
 ];

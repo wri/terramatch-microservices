@@ -28,7 +28,7 @@ describe("TasksController", () => {
 
     // Mock addFullTaskDto to add data to the document for each task
     service.addFullTaskDto.mockImplementation(async (document, task) => {
-      document.addData(task.uuid, new TaskLightDto(task));
+      document.addData(task.uuid, new TaskLightDto(task, { needsActionCount: 0 }));
       return document;
     });
 

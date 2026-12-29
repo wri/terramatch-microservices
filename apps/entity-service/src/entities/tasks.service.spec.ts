@@ -24,10 +24,16 @@ import { faker } from "@faker-js/faker";
 import { DateTime } from "luxon";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { buildJsonApi, Relationship, Resource } from "@terramatch-microservices/common/util";
-import { TaskFullDto } from "@terramatch-microservices/common/dto/task.dto";
+import { TaskFullDto, TaskLightDto } from "@terramatch-microservices/common/dto/task.dto";
 import { MediaService } from "@terramatch-microservices/common/media/media.service";
 import { LocalizationService } from "@terramatch-microservices/common/localization/localization.service";
-import { APPROVED, PENDING_APPROVAL, DUE, DRAFT } from "@terramatch-microservices/database/constants/status";
+import {
+  APPROVED,
+  PENDING_APPROVAL,
+  DUE,
+  DRAFT,
+  INFORMATION_REQUIRED
+} from "@terramatch-microservices/database/constants/status";
 import { AuditStatus } from "@terramatch-microservices/database/entities/audit-status.entity";
 import { TaskUpdateBody } from "./dto/task-update.dto";
 import { ConfigService } from "@nestjs/config";
@@ -144,6 +150,46 @@ describe("TasksService", () => {
       await expectTasks([tfTask1, tfTask2], { projectUuid: tfProject.uuid }, { permissions });
     });
 
+    it("should filter by needs action", async () => {
+      const project = await ProjectFactory.create({ frameworkKey: "ppc" });
+      await ProjectUserFactory.create({ userId, projectId: project.id });
+      const site = await SiteFactory.create({ projectId: project.id, frameworkKey: "ppc" });
+      const nursery = await NurseryFactory.create({ projectId: project.id, frameworkKey: "ppc" });
+      const [dueTask, draftTask, infoRequiredTask, changeRequestTask, submittedTask] = await TaskFactory.createMany(6, {
+        projectId: project.id
+      });
+      const approved = { status: APPROVED, updateRequestStatus: null } as const;
+      await ProjectReportFactory.create({ taskId: dueTask.id, projectId: project.id, status: DUE });
+      await ProjectReportFactory.create({ taskId: draftTask.id, projectId: project.id, ...approved });
+      await SiteReportFactory.create({ taskId: draftTask.id, siteId: site.id, status: DRAFT });
+      await NurseryReportFactory.create({
+        taskId: infoRequiredTask.id,
+        nurseryId: nursery.id,
+        status: INFORMATION_REQUIRED
+      });
+      await SiteReportFactory.create({
+        taskId: changeRequestTask.id,
+        siteId: site.id,
+        status: APPROVED,
+        updateRequestStatus: INFORMATION_REQUIRED
+      });
+      await ProjectReportFactory.create({ taskId: submittedTask.id, projectId: project.id, ...approved });
+      await SiteReportFactory.create({
+        taskId: submittedTask.id,
+        siteId: site.id,
+        status: PENDING_APPROVAL,
+        updateRequestStatus: null
+      });
+
+      // A task that needs action on a project the user isn't in.
+      const otherProject = await ProjectFactory.create();
+      const otherTask = await TaskFactory.create({ projectId: otherProject.id });
+      await ProjectReportFactory.create({ taskId: otherTask.id, projectId: otherProject.id, status: DUE });
+
+      await expectTasks([dueTask, draftTask, infoRequiredTask, changeRequestTask], { needsAction: true });
+      await expectTasks([], { needsAction: true }, { permissions: [] });
+    });
+
     it("should sort", async () => {
       // sequelize doesn't support manually setting createdAt or updatedAt, so we have to mess with the
       // system clock for this test.
@@ -222,6 +268,34 @@ describe("TasksService", () => {
       const task = await TaskFactory.create();
       const result = await service.getTask(task.uuid);
       expect(result.id).toBe(task.id);
+    });
+  });
+
+  describe("addLightTaskDto", () => {
+    it("should count the reports that need action", async () => {
+      const project = await ProjectFactory.create({ frameworkKey: "ppc" });
+      const { uuid } = await TaskFactory.create({ projectId: project.id });
+      const task = await service.getTask(uuid);
+      mockUserContext({ userId, permissions: ["framework-ppc"] });
+      const site = await SiteFactory.create({ projectId: project.id, frameworkKey: "ppc" });
+      const nursery = await NurseryFactory.create({ projectId: project.id, frameworkKey: "ppc" });
+      const taskReport = { taskId: task.id, frameworkKey: "ppc" as const, updateRequestStatus: null };
+      await ProjectReportFactory.create({ ...taskReport, projectId: project.id, status: DUE });
+      await SiteReportFactory.create({ ...taskReport, siteId: site.id, status: DRAFT });
+      await SiteReportFactory.create({ ...taskReport, siteId: site.id, status: PENDING_APPROVAL });
+      await SiteReportFactory.create({ ...taskReport, siteId: site.id, status: APPROVED });
+      await SiteReportFactory.create({
+        ...taskReport,
+        siteId: site.id,
+        status: APPROVED,
+        updateRequestStatus: INFORMATION_REQUIRED
+      });
+      await NurseryReportFactory.create({ ...taskReport, nurseryId: nursery.id, status: INFORMATION_REQUIRED });
+
+      const result = (await service.addLightTaskDto(buildJsonApi(TaskLightDto), task, [])).serialize();
+      const { attributes } = result.data as Resource;
+      expect(attributes.needsActionCount).toBe(4);
+      expect(attributes.projectUuid).toBe(project.uuid);
     });
   });
 

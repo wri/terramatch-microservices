@@ -110,6 +110,13 @@ export type NeedsActionUpdateRequestStatus = (typeof NEEDS_ACTION_UPDATE_REQUEST
 
 type ReportClauses = Subquery<ReportModel>["clauses"];
 
+type ReportStatusAttributes = { status: string; updateRequestStatus: string | null };
+
+/** The in-memory version of needsAttentionLiteral with every group selected, for reports that are already loaded. */
+export const reportNeedsAction = ({ status, updateRequestStatus }: ReportStatusAttributes) =>
+  (REPORT_NEEDS_ACTION_STATUSES as readonly string[]).includes(status) ||
+  (status === APPROVED && updateRequestStatus === INFORMATION_REQUIRED);
+
 /**
  * Matches the reports that need action in the selected groups: each of the due, draft and information required
  * statuses, and approved reports with an information required change request. With no statuses (or update request
@@ -138,11 +145,16 @@ const needsAttentionLiteral = (
  * Builds a subquery selecting the given attribute from all reports of the given type that match
  * the filter.
  */
-export const filteredReportsSubquery = (type: ReportCountType, select: "id" | "parent", filter: ReportFilter) => {
+export const filteredReportsSubquery = (
+  type: ReportCountType,
+  select: "id" | "parent" | "task",
+  filter: ReportFilter
+) => {
   const { model, parentAttribute, parentIdsInProjects, parentIdsMatchingSearch } = REPORT_FILTER_MODELS[type];
   // The parent attribute is not common to all report models, so TS can't verify it against the union.
   const parent = parentAttribute as keyof Attributes<ReportModel>;
-  const builder = Subquery.select(model, select === "id" ? "id" : parent);
+  const selected = { id: "id", parent, task: "taskId" as keyof Attributes<ReportModel> } as const;
+  const builder = Subquery.select(model, selected[select]);
   const { clauses } = builder;
 
   if (filter.frameworkKeys.length > 0) builder.in("frameworkKey", filter.frameworkKeys);
@@ -190,5 +202,14 @@ export const filteredProjectsSubquery = (types: readonly ReportCountType[], filt
     const parentIds = filteredReportsSubquery(type, "parent", filter).literal;
     return builder.clauses.in("id", REPORT_FILTER_MODELS[type].projectIdsForParents(parentIds));
   });
+  return builder.andLiteral(`(${matches.join(" OR ")})`);
+};
+
+/** Builds a subquery of the ids of tasks with at least one project, site or nursery report matching the filter. */
+export const filteredTasksSubquery = (filter: ReportFilter) => {
+  const builder = Subquery.select(Task, "id");
+  const matches = TASK_REPORT_TYPES.map(type =>
+    builder.clauses.in("id", filteredReportsSubquery(type, "task", filter).literal)
+  );
   return builder.andLiteral(`(${matches.join(" OR ")})`);
 };

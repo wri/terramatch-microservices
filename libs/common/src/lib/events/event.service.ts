@@ -35,8 +35,8 @@ export class EventService {
   ) {}
 
   @OnEvent("database.statusUpdated")
-  async handleStatusUpdated(model: StatusUpdateModel) {
-    await new EntityStatusUpdate(this, model).handle();
+  async handleStatusUpdated(model: StatusUpdateModel, previousStatus: string | null) {
+    await new EntityStatusUpdate(this, model, previousStatus).handle();
   }
 
   @OnEvent("database.mediaDeleted")

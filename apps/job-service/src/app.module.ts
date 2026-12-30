@@ -10,6 +10,7 @@ import { BullModule } from "@nestjs/bullmq";
 import { ScheduledJobsProcessor } from "./scheduled-jobs/scheduled-jobs.processor";
 import { DelayedJobsService } from "./jobs/delayed-jobs.service";
 import { TMGlobalFilter } from "@terramatch-microservices/common/util/tm-global-filter";
+import { SCHEDULED_EXPORTS_QUEUE } from "@terramatch-microservices/common/export/scheduled-exports";
 
 const IS_REPL = process.env["REPL"] === "true";
 
@@ -19,7 +20,7 @@ const IS_REPL = process.env["REPL"] === "true";
     ...(IS_REPL ? [] : [ScheduleModule.forRoot()]),
     BullModule.registerQueue({ name: "scheduled-jobs" }),
     BullModule.registerQueue({ name: "email" }),
-    BullModule.registerQueue({ name: "entities" }),
+    BullModule.registerQueue({ name: SCHEDULED_EXPORTS_QUEUE }),
     CommonModule,
     HealthModule
   ],

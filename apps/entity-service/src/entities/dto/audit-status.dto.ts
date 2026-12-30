@@ -18,6 +18,15 @@ export class AuditStatusDto {
   @ApiProperty({ nullable: true, type: String })
   status: string | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      "The status after the change, on audits that record a status change. A polygon status change also holds the " +
+      "comment written with it."
+  })
+  newStatus: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   firstName: string | null;
 
@@ -49,7 +58,8 @@ export class AuditStatusDto {
     type: string | null,
     dateCreated: Date | null,
     attachments: MediaDto[],
-    isRead = false
+    isRead = false,
+    newStatus: string | null = null
   ) {
     this.id = id;
     this.uuid = uuid;
@@ -60,6 +70,7 @@ export class AuditStatusDto {
     this.type = type;
     this.dateCreated = dateCreated;
     this.isRead = isRead;
+    this.newStatus = newStatus;
     this.attachments = attachments;
   }
 
@@ -74,7 +85,8 @@ export class AuditStatusDto {
       auditStatus.type,
       auditStatus.createdAt,
       attachments,
-      auditStatus.isRead
+      auditStatus.isRead,
+      auditStatus.newStatus
     );
   }
 
@@ -132,11 +144,6 @@ export class CreateAuditStatusAttributes {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean | null;
-
-  @ApiProperty({ required: false, nullable: true, type: Boolean })
-  @IsOptional()
-  @IsBoolean()
-  requestRemoved?: boolean | null;
 }
 
 export class CreateAuditStatusBody extends JsonApiBodyDto(

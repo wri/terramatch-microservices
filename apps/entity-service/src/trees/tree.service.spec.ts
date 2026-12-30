@@ -524,11 +524,15 @@ ${projectTree.name},,,7`;
       expect(reportTrees).toContainEqual(expect.objectContaining({ name: projectTree.name, amount: 1 }));
       expect(reportTrees).toContainEqual(expect.objectContaining({ name: reportTree.name, amount: 3 }));
       expect(reportTrees).toContainEqual(expect.objectContaining({ name: siteTree.name, amount: 0 }));
-      expect(warnings.length).toBe(7);
-      expect(warnings[0]).toMatchObject({
-        location: undefined,
-        message: "Site not found or report not editable: Foo Site"
-      });
+      expect(warnings.length).toBe(6);
+      expect(warnings).toContainEqual(
+        expect.objectContaining({
+          location: { col: 4 },
+          code: "SITE_NOT_FOUND",
+          variables: { site: "Foo Site" },
+          message: "Site not found or report not editable: Foo Site"
+        })
+      );
       expect(warnings).toContainEqual(
         expect.objectContaining({
           location: { row: 2 },
@@ -561,6 +565,62 @@ ${projectTree.name},,,7`;
           variables: undefined
         })
       );
+    });
+
+    it("only removes trees from the uploaded collection", async () => {
+      const project = await ProjectFactory.create();
+      const site = await SiteFactory.create({ projectId: project.id });
+      const task = await TaskFactory.create({ projectId: project.id });
+      const report = await SiteReportFactory.create({ taskId: task.id, siteId: site.id, status: "due" });
+      const replanted = await TreeSpeciesFactory.siteReportTreePlanted(report).create({ collection: "replanting" });
+      await TreeSpeciesFactory.siteReportTreePlanted(report).create({ name: "Removed Tree" });
+
+      await service.bulkImportTreeCsv(task, "tree-planted", {
+        mimetype: "text/csv",
+        buffer: Buffer.from(`Tree Species,${site.name}\nNew Tree,1`)
+      } as Express.Multer.File);
+
+      const trees = await TreeSpecies.for(report).findAll();
+      expect(trees.map(({ name, collection }) => ({ name, collection }))).toEqual(
+        expect.arrayContaining([
+          { name: replanted.name, collection: "replanting" },
+          { name: "New Tree", collection: "tree-planted" }
+        ])
+      );
+      expect(trees.length).toBe(2);
+    });
+
+    it("reports CSV positions, and ignores rows and columns without planting data", async () => {
+      const project = await ProjectFactory.create();
+      const site = await SiteFactory.create({ projectId: project.id });
+      // Prepopulated on the report, but not in the CSV
+      await TreeSpeciesFactory.siteTreePlanted(site).create();
+      const task = await TaskFactory.create({ projectId: project.id });
+      await SiteReportFactory.create({ taskId: task.id, siteId: site.id, status: "due" });
+      const { scientificName } = await TreeSpeciesResearchFactory.create();
+
+      // The numeric and repeated column names check that columns are counted as they appear in the file.
+      const csv = `Tree Species,${site.name},Empty Site,,,Foo Site,2024
+${scientificName},1,0,0,,,
+Empty Tree,,,,,,
+
+Zero Tree,0,0.0,0,,0,
+Unknown Tree,5,,,,,
+,0,,,,,
+,,,,,,
+Unknown Tree,6,,,,,
+${scientificName},2,,,7,8,9`;
+      const warnings = await service.bulkImportTreeCsv(task, "tree-planted", {
+        mimetype: "text/csv",
+        buffer: Buffer.from(csv)
+      } as Express.Multer.File);
+
+      expect(warnings.map(({ code, location }) => ({ code, location }))).toEqual([
+        { code: "SITE_NAME_MISSING", location: { col: 5 } },
+        { code: "SITE_NOT_FOUND", location: { col: 6 } },
+        { code: "TAXON_ID_MISSING", location: { row: 6 } },
+        { code: "SITE_NOT_FOUND", location: { col: 7 } }
+      ]);
     });
   });
 });

@@ -20,7 +20,14 @@ import { Injectable } from "@nestjs/common";
 import { posix } from "node:path";
 import Stream, { PassThrough } from "node:stream";
 
-export type CsvRowCallback = (row: Dictionary<string>) => void | Promise<void>;
+export type CsvRowInfo = {
+  /** Row number as shown in a spreadsheet: starts at 1 with the header row, and counts blank lines. */
+  rowNumber: number;
+
+  columnNames: string[];
+};
+
+export type CsvRowCallback = (row: Dictionary<string>, info: CsvRowInfo) => void | Promise<void>;
 
 const PRESIGNED_URL_TIMEOUT = 3600; // 1 hour
 
@@ -34,8 +41,13 @@ const encodeRfc5987 = (value: string) =>
 const attachmentDisposition = (key: string) => `attachment; filename*=UTF-8''${encodeRfc5987(posix.basename(key))}`;
 
 export const parseCsvStream = async (stream: Stream, onRow: CsvRowCallback) => {
-  for await (const row of stream.pipe(parse({ columns: true, skipEmptyLines: true, trim: true, bom: true }))) {
-    await onRow(row);
+  const parser = parse({ columns: true, skipEmptyLines: true, trim: true, bom: true, info: true });
+  for await (const { record, info } of stream.pipe(parser)) {
+    await onRow(record, {
+      // The parser counts neither the header nor the skipped blank lines as records.
+      rowNumber: info.records + info.empty_lines + 1,
+      columnNames: info.columns.map(({ name }: { name: string }) => name)
+    });
   }
 };
 

@@ -115,3 +115,10 @@ jobs:
           cd cdk/service-stack
           npm i
           IMAGE_TAG=${{ env.IMAGE_TAG }} TM_SERVICE=${{ inputs.service }} TM_ENV=${{ inputs.env }} npx --yes cdk deploy --require-approval never
+
+      # The scheduled exports worker runs the entity-service image with WORKER set and no load balancer.
+      - name: Launch scheduled exports worker
+        if: inputs.service == 'entity-service'
+        run: |
+          cd cdk/service-stack
+          IMAGE_TAG=${{ env.IMAGE_TAG }} TM_SERVICE=${{ inputs.service }} TM_WORKER=scheduled-exports TM_ENV=${{ inputs.env }} npx --yes cdk deploy --require-approval never

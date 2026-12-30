@@ -77,7 +77,7 @@ export class TerrafundReportReminderEmail extends ProjectEmailSender {
           {
             i18nReplacements,
             additionalValues: {
-              link: `/project/${project.uuid}/reporting-task/${task.uuid}`
+              link: `/project/${project.uuid}?tab=reports&dueMonth=${dueAt.month}&dueYear=${dueAt.year}`
             }
           }
         )

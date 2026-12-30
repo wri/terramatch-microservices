@@ -1,5 +1,6 @@
 import { SitePolygon } from "@terramatch-microservices/database/entities";
 import { AttributeChangesDto } from "../dto/create-site-polygon-request.dto";
+import { sanitizePolygonName } from "@terramatch-microservices/database/util/polygon-name";
 
 export function convertPropertiesToAttributeChanges(properties: Partial<SitePolygon>): AttributeChangesDto {
   const attributeChanges: AttributeChangesDto = {};
@@ -34,4 +35,12 @@ export function convertPropertiesToAttributeChanges(properties: Partial<SitePoly
   }
 
   return attributeChanges;
+}
+
+export function versionPolyName(uploadedName: string | undefined, baseName: string | null): string {
+  const name = sanitizePolygonName(uploadedName ?? null);
+  const base = sanitizePolygonName(baseName);
+  if (name != null && name !== base) return name;
+
+  return base == null ? "(new)" : `${base} (new)`;
 }

@@ -81,6 +81,13 @@ export class FinancialReportFullDto extends FinancialReportLightDto {
     }
   }
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: "Framework key for analytics resolved from the entity, project or matching form"
+  })
+  analyticsFrameworkKey: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   title: string | null;
 

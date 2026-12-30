@@ -21,18 +21,23 @@ import { SITE_AND_NURSERY_REMINDER_EVENT, TASK_DUE_EVENT } from "./scheduled-job
 import { ApiKeyFactory, FrameworkFactory, FundingProgrammeFactory } from "@terramatch-microservices/database/factories";
 import { CACHED_EXPORT_ENTITY_TYPES } from "@terramatch-microservices/database/constants/entities";
 import { DateTime } from "luxon";
+import {
+  GENERATE_APPLICATION_EXPORT,
+  GENERATE_FRAMEWORK_ENTITY_EXPORT,
+  SCHEDULED_EXPORTS_QUEUE
+} from "@terramatch-microservices/common/export/scheduled-exports";
 
 describe("ScheduledJobsService", () => {
   let service: ScheduledJobsService;
   let queue: DeepMocked<Queue>;
-  let entitiesQueue: DeepMocked<Queue>;
+  let exportsQueue: DeepMocked<Queue>;
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
       providers: [
         ScheduledJobsService,
         { provide: getQueueToken("scheduled-jobs"), useValue: (queue = createMock<Queue>()) },
-        { provide: getQueueToken("entities"), useValue: (entitiesQueue = createMock<Queue>()) }
+        { provide: getQueueToken(SCHEDULED_EXPORTS_QUEUE), useValue: (exportsQueue = createMock<Queue>()) }
       ]
     }).compile();
 
@@ -127,10 +132,10 @@ describe("ScheduledJobsService", () => {
     const frameworks = await FrameworkFactory.createMany(2);
     await service.generateFrameworkEntityExports();
 
-    expect(entitiesQueue.add).toHaveBeenCalledTimes(frameworks.length * CACHED_EXPORT_ENTITY_TYPES.length);
+    expect(exportsQueue.add).toHaveBeenCalledTimes(frameworks.length * CACHED_EXPORT_ENTITY_TYPES.length);
     for (const { slug } of frameworks) {
       for (const entityType of CACHED_EXPORT_ENTITY_TYPES) {
-        expect(entitiesQueue.add).toHaveBeenCalledWith("generateFrameworkEntityExport", {
+        expect(exportsQueue.add).toHaveBeenCalledWith(GENERATE_FRAMEWORK_ENTITY_EXPORT, {
           frameworkKey: slug,
           entityType
         });
@@ -143,9 +148,9 @@ describe("ScheduledJobsService", () => {
     const fps = await FundingProgrammeFactory.createMany(2);
     await service.generateApplicationExports();
 
-    expect(entitiesQueue.add).toHaveBeenCalledTimes(fps.length);
+    expect(exportsQueue.add).toHaveBeenCalledTimes(fps.length);
     for (const { id } of fps) {
-      expect(entitiesQueue.add).toHaveBeenCalledWith("generateApplicationExport", {
+      expect(exportsQueue.add).toHaveBeenCalledWith(GENERATE_APPLICATION_EXPORT, {
         fundingProgrammeId: id
       });
     }
@@ -160,7 +165,7 @@ describe("ScheduledJobsService maintenance cleanup", () => {
       providers: [
         ScheduledJobsService,
         { provide: getQueueToken("scheduled-jobs"), useValue: createMock<Queue>() },
-        { provide: getQueueToken("entities"), useValue: createMock<Queue>() }
+        { provide: getQueueToken(SCHEDULED_EXPORTS_QUEUE), useValue: createMock<Queue>() }
       ]
     }).compile();
     service = module.get(ScheduledJobsService);

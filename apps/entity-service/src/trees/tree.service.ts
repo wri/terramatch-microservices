@@ -105,7 +105,10 @@ const countTreeCollection = (trees: Dictionary<TreeSpecies[]>) =>
     {} as PlantingCountMap
   );
 
-const taxonIdsByName = async (trees: string[], warnings: BulkUploadWarning[]) => {
+// Blank and 0 cells both count as no data. Number("") is 0.
+const hasPlantingData = (amount: string) => Number(amount) !== 0;
+
+const taxonIdsByName = async (trees: string[], rowsByTreeName: Map<string, number>, warnings: BulkUploadWarning[]) => {
   // map of tree name to taxon ID.
   const taxonIds = (
     await TreeSpeciesResearch.findAll({
@@ -120,13 +123,14 @@ const taxonIdsByName = async (trees: string[], warnings: BulkUploadWarning[]) =>
     {} as Dictionary<string>
   );
 
-  // Check for any missing taxon IDs, and add a warning for the rows that are missing it.
-  for (const [index, treeName] of trees.entries()) {
+  // Check for any missing taxon IDs, and add a warning for the CSV rows that are missing it. Trees that
+  // have no planting data in the CSV are not in rowsByTreeName, and don't get a warning.
+  for (const [treeName, row] of rowsByTreeName) {
     if (taxonIds[treeName] == null) {
       warnings.push(
         new BulkUploadWarning(`Scientific name not found for tree species: ${treeName}`, "TAXON_ID_MISSING", {
           variables: { treeName },
-          location: { row: index + 2 }
+          location: { row }
         })
       );
     }
@@ -135,7 +139,12 @@ const taxonIdsByName = async (trees: string[], warnings: BulkUploadWarning[]) =>
   return taxonIds;
 };
 
-const siteReportNamesById = async (task: Task, sites: string[], warnings: BulkUploadWarning[]) => {
+const siteReportNamesById = async (
+  task: Task,
+  sites: string[],
+  columnsBySiteName: Map<string, number>,
+  warnings: BulkUploadWarning[]
+) => {
   // map of site report id to site name.
   const siteIds = (
     await task.$get("siteReports", {
@@ -151,12 +160,14 @@ const siteReportNamesById = async (task: Task, sites: string[], warnings: BulkUp
     {} as Dictionary<string>
   );
 
-  // check for any missing sites and add a warning
-  for (const site of sites) {
+  // check for any missing sites and add a warning. Sites that have no planting data in the CSV are not
+  // in columnsBySiteName, and don't get a warning.
+  for (const [site, col] of columnsBySiteName) {
     if (Object.values(siteIds).find(name => site === name) == null) {
       warnings.push(
         new BulkUploadWarning(`Site not found or report not editable: ${site}`, "SITE_NOT_FOUND", {
-          variables: { site }
+          variables: { site },
+          location: { col }
         })
       );
     }
@@ -517,10 +528,10 @@ export class TreeService {
     }
 
     const treesToSync: Dictionary<{ name: string; amount: number }[]> = {};
-    let currentRow = 1; // starting at 1 to account for the header row.
-    await parseCsvStream(Readable.from(csv.buffer), async row => {
-      currentRow++;
-
+    // The CSV position of the trees and sites that have planting data, for use in warnings.
+    const rowsByTreeName = new Map<string, number>();
+    const columnsBySiteName = new Map<string, number>();
+    await parseCsvStream(Readable.from(csv.buffer), async (row, { rowNumber, columnNames }) => {
       const treeSpeciesName = row["Tree Species"];
       if (treeSpeciesName == null) {
         throw new TranslatableException("Tree Species column missing", "MISSING_CSV_COLUMN", {
@@ -529,19 +540,25 @@ export class TreeService {
       }
 
       if (treeSpeciesName === "") {
+        if (!Object.values(row).some(hasPlantingData)) return;
+
         warnings.push(
           new BulkUploadWarning("Tree Species name missing", "TREE_NAME_MISSING", {
-            location: { row: currentRow }
+            location: { row: rowNumber }
           })
         );
         return;
       }
 
-      Object.entries(row).forEach(([siteName, amountString], columnIndex) => {
+      Object.entries(row).forEach(([siteName, amountString]) => {
         if (siteName === "Tree Species" || isEmpty(amountString)) return;
 
+        const hasData = hasPlantingData(amountString);
+        // When a column name is repeated, the parser keeps the value from the last one.
+        const column = columnNames.lastIndexOf(siteName) + 1;
         if (isEmpty(siteName)) {
-          const column = columnIndex + 1;
+          if (!hasData) return;
+
           // Only add this warning if it hasn't already been caught.
           if (warnings.find(({ code, location }) => location?.col === column && code === "SITE_NAME_MISSING") == null) {
             warnings.push(
@@ -551,12 +568,12 @@ export class TreeService {
           return;
         }
 
-        const amount = isEmpty(amountString) ? null : Number.parseInt(amountString);
+        const amount = hasData ? Number.parseInt(amountString) : 0;
         // Checking against the amount string catches decimal values because Number.parseInt("1.2") yields 1.
-        if (amount != null && (isNaN(amount) || amount < 0 || `${amount}` !== amountString)) {
+        if (hasData && (isNaN(amount) || amount < 0 || `${amount}` !== amountString)) {
           warnings.push(
             new BulkUploadWarning(`Amount value not supported: ${amountString}`, "AMOUNT_UNSUPPORTED", {
-              location: { row: currentRow, col: columnIndex + 1 },
+              location: { row: rowNumber, col: column },
               variables: { amountString }
             })
           );
@@ -566,8 +583,10 @@ export class TreeService {
         // make sure the site is represented even if its trees all end up empty (in that case
         // we have to make sure there are no trees saved on the report in this collection)
         treesToSync[siteName] ??= [];
-        if (amount != null && amount > 0) {
-          treesToSync[siteName].push({ name: treeSpeciesName, amount: amount ?? 0 });
+        if (amount > 0) {
+          treesToSync[siteName].push({ name: treeSpeciesName, amount });
+          if (!rowsByTreeName.has(treeSpeciesName)) rowsByTreeName.set(treeSpeciesName, rowNumber);
+          columnsBySiteName.set(siteName, column);
         }
       });
     });
@@ -575,7 +594,7 @@ export class TreeService {
     // This is N+1 and could be pretty slow for a project with a lot of sites. However, this service
     // method is called rarely and in this case we're letting it slide.
     const establishmentCollection = establishmentCollectionFromBulkCollection(collection);
-    const reportIdMap = await siteReportNamesById(task, Object.keys(treesToSync), warnings);
+    const reportIdMap = await siteReportNamesById(task, Object.keys(treesToSync), columnsBySiteName, warnings);
     for (const reportId of Object.keys(reportIdMap).map(Number)) {
       const reportTrees = (treesToSync[reportIdMap[reportId]] ??= []);
       const establishmentTrees = (
@@ -598,7 +617,7 @@ export class TreeService {
         .flat()
         .map(({ name }) => name)
     );
-    const taxonIds = await taxonIdsByName(treeNames, warnings);
+    const taxonIds = await taxonIdsByName(treeNames, rowsByTreeName, warnings);
 
     const siteReportIds = Object.keys(reportIdMap).map(id => Number.parseInt(id));
     if (siteReportIds.length > 0) {
@@ -660,6 +679,7 @@ export class TreeService {
               where: {
                 speciesableType: SiteReport.LARAVEL_TYPE,
                 speciesableId: report.id,
+                collection,
                 name: { [Op.notIn]: treeNames }
               }
             })
@@ -674,7 +694,7 @@ export class TreeService {
       await TreeSpecies.bulkCreate(bulkTrees);
     }
 
-    // Sort warnings by row - warnings with no location are usually higher priority and sort to the top.
+    // Sort warnings by row, or by column for the warnings that apply to a whole column.
     return orderBy(warnings, ({ location }) => location?.row ?? location?.col ?? -1);
   }
 

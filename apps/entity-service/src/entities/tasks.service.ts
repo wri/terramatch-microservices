@@ -204,8 +204,18 @@ export class TasksService {
     });
     const taskId = task.id;
 
-    await this.updateReportsStatus(SiteReport, siteReportApprovalUuids ?? [], APPROVED, taskId);
-    await this.updateReportsStatus(NurseryReport, nurseryReportApprovalUuids ?? [], APPROVED, taskId);
+    const siteReportStatuses = await this.updateReportsStatus(
+      SiteReport,
+      siteReportApprovalUuids ?? [],
+      APPROVED,
+      taskId
+    );
+    const nurseryReportStatuses = await this.updateReportsStatus(
+      NurseryReport,
+      nurseryReportApprovalUuids ?? [],
+      APPROVED,
+      taskId
+    );
 
     await this.loadReports([task]);
 
@@ -219,8 +229,8 @@ export class TasksService {
     ) as NurseryReport[];
 
     const auditStatusRecords = [
-      ...this.createAuditStatusRecords(siteReports, user, feedback ?? ""),
-      ...this.createAuditStatusRecords(nurseryReports, user, feedback ?? "")
+      ...this.createAuditStatusRecords(siteReports, siteReportStatuses, user, feedback ?? ""),
+      ...this.createAuditStatusRecords(nurseryReports, nurseryReportStatuses, user, feedback ?? "")
     ] as Array<Attributes<AuditStatus>>;
 
     if (auditStatusRecords.length > 0) {
@@ -326,29 +336,37 @@ export class TasksService {
     }
   }
 
+  /** Returns the status each report had before the update, by report id. */
   private async updateReportsStatus<T extends ReportModel>(
     modelClass: ModelCtor<T>,
     uuids: string[],
     status: string,
     taskId: number
-  ): Promise<void> {
-    if (uuids == null) return;
+  ): Promise<Map<number, string>> {
+    if (uuids.length === 0) return new Map();
 
-    await modelClass.update({ status: status }, { where: { uuid: { [Op.in]: uuids }, taskId } });
+    const where = { uuid: { [Op.in]: uuids }, taskId };
+    const previousReports = (await modelClass.findAll({ where, attributes: ["id", "status"] })) as ReportModel[];
+    await modelClass.update({ status: status }, { where });
+    return new Map(previousReports.map(({ id, status }) => [id, status]));
   }
 
   private createAuditStatusRecords(
     reports: ReportModel[],
+    previousStatuses: Map<number, string>,
     user: User | null,
     feedback: string | null
   ): Array<Partial<AuditStatus>> {
     return reports.map(report => ({
       auditableType: laravelType(report),
       auditableId: report.id,
+      userId: user?.id ?? null,
       createdBy: user?.emailAddress ?? null,
       firstName: user?.firstName ?? null,
       lastName: user?.lastName ?? null,
       status: APPROVED,
+      oldStatus: previousStatuses.get(report.id) ?? null,
+      newStatus: APPROVED,
       comment: feedback ?? null
     }));
   }

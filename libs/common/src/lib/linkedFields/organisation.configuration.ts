@@ -778,6 +778,48 @@ export const OrganisationConfiguration: LinkedFieldConfiguration<Organisation> =
       resource: "financialIndicators",
       inputType: "financialIndicators"
     },
+    "org-financial-indicators-profit-analysis": {
+      label: "Profit Analysis",
+      exportHeading: "financialProfitAnalysis",
+      resource: "financialIndicators",
+      inputType: "financialIndicators",
+      collection: "profit"
+    },
+    "org-financial-indicators-budget-analysis": {
+      label: "Budget Analysis",
+      exportHeading: "financialBudgetAnalysis",
+      resource: "financialIndicators",
+      inputType: "financialIndicators",
+      collection: "budget"
+    },
+    "org-financial-indicators-current-ratio": {
+      label: "Current Ratio",
+      exportHeading: "financialCurrentRatio",
+      resource: "financialIndicators",
+      inputType: "financialIndicators",
+      collection: "current-ratio"
+    },
+    "org-financial-indicators-revenue": {
+      label: "Revenue",
+      exportHeading: "financialRevenue",
+      resource: "financialIndicators",
+      inputType: "financialIndicators",
+      collection: "revenue"
+    },
+    "org-financial-indicators-exchange-rate": {
+      label: "Exchange Rate",
+      exportHeading: "financialExchangeRate",
+      resource: "financialIndicators",
+      inputType: "financialIndicators",
+      collection: "exchange-rate"
+    },
+    "org-financial-indicators-documentation": {
+      label: "Financial Documentation",
+      exportHeading: "financialDocumentation",
+      resource: "financialIndicators",
+      inputType: "financialIndicators",
+      collection: "documentation"
+    },
     "org-hectares-restored": {
       label: "Hectares Restored",
       exportHeading: "hectaresRestored",

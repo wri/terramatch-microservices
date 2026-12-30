@@ -207,13 +207,11 @@ describe("AuditStatusService", () => {
       const project = await ProjectFactory.create();
       await AuditStatusFactory.project(project).create({
         type: "status",
-        comment: "Same comment",
-        dateCreated: DateTime.now().minus({ days: 5 }).toJSDate()
+        comment: "Same comment"
       });
       await AuditStatusFactory.project(project).create({
         type: "status",
-        comment: "Same comment",
-        dateCreated: DateTime.now().minus({ days: 10 }).toJSDate()
+        comment: "Same comment"
       });
 
       const entity = await service.resolveEntity("projects", project.uuid);
@@ -324,6 +322,25 @@ describe("AuditStatusService", () => {
 
       expect(comments).toEqual(expect.arrayContaining(["Keep this after versioning", "Comment on the new version"]));
       expect(comments).not.toContain("Unrelated polygon comment");
+    });
+
+    it("returns comments written with a status change when filtering polygons by comment", async () => {
+      const site = await SiteFactory.create();
+      const sitePolygon = await SitePolygonFactory.create({ siteUuid: site.uuid });
+      const audit = { auditableType: SitePolygon.LARAVEL_TYPE, auditableId: sitePolygon.id, type: "status" };
+      await AuditStatus.bulkCreate([
+        { ...audit, newStatus: "approved", comment: "Looks good" },
+        { ...audit, newStatus: "approved", comment: null },
+        { ...audit, newStatus: "approved", comment: "" },
+        { ...audit, newStatus: null, comment: "Duplicated on a comment row" }
+      ] as InferCreationAttributes<AuditStatus>[]);
+
+      const entity = await service.resolveEntity("sitePolygons", sitePolygon.uuid);
+      const result = await service.getAuditStatuses(entity, "sitePolygons", sitePolygon.uuid, ["comment"]);
+
+      expect(result.map(({ type, comment, newStatus }) => ({ type, comment, newStatus }))).toEqual([
+        { type: "status", comment: "Looks good", newStatus: "approved" }
+      ]);
     });
 
     it("does not return other versions' non-comment audits when the family is not requested", async () => {
@@ -493,8 +510,7 @@ describe("AuditStatusService", () => {
       const result = await service.createAuditStatus(project, {
         status: "information-required",
         type: "change-request",
-        isActive: true,
-        requestRemoved: false
+        isActive: true
       });
 
       const allStatuses = await AuditStatus.for(project).findAll();
@@ -505,8 +521,20 @@ describe("AuditStatusService", () => {
       expect(activeStatuses[0].id).toBe(result.id);
       expect(result.type).toBe("change-request");
       expect(result.isActive).toBe(true);
-      expect(result.requestRemoved).toBe(false);
       expect(reloadedProject.status).toBe("draft");
+    });
+
+    it("records the user and the status change only when the entity status changes", async () => {
+      const user = await UserFactory.create();
+      Object.defineProperty(entitiesService, "userId", { get: () => user.id });
+      const site = await SiteFactory.create();
+      const sitePolygon = await SitePolygonFactory.create({ siteUuid: site.uuid, status: "draft" });
+
+      const comment = await service.createAuditStatus(sitePolygon, { type: "comment", status: "draft", comment: "Hi" });
+      expect(comment).toMatchObject({ userId: user.id, oldStatus: null, newStatus: null });
+
+      const status = await service.createAuditStatus(sitePolygon, { type: "status", status: "pending-approval" });
+      expect(status).toMatchObject({ userId: user.id, oldStatus: "draft", newStatus: "pending-approval" });
     });
 
     it("does not update project EntityStatus for polygon-data-submission audits", async () => {
@@ -631,19 +659,16 @@ describe("AuditStatusService", () => {
       const auditStatus = await AuditStatusFactory.project(project).create({
         type: "change-request",
         status: "information-required",
-        isActive: true,
-        requestRemoved: false
+        isActive: true
       });
 
       await service.updateAuditStatus(auditStatus, {
-        isActive: false,
-        requestRemoved: true
+        isActive: false
       });
 
       const reloaded = await auditStatus.reload();
 
       expect(reloaded.isActive).toBe(false);
-      expect(reloaded.requestRemoved).toBe(true);
       expect(reloaded.status).toBe("information-required");
     });
 

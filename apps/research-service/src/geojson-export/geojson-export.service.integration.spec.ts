@@ -109,6 +109,12 @@ describe("GeoJsonExportService (database)", () => {
       );
     });
 
+    it("leaves out the excluded polygons", async () => {
+      const { collection } = await exportScope({ projectUuids: [project.uuid], excludeUuids: [polygon.uuid] });
+
+      expect(collection.features.map(({ properties }) => properties?.uuid)).toEqual([otherSitePolygon.uuid]);
+    });
+
     it("writes a valid empty collection when nothing matches", async () => {
       const { collection, progress } = await exportScope({ siteUuids: [crypto.randomUUID()] });
 
@@ -149,15 +155,32 @@ describe("GeoJsonExportService (database)", () => {
   });
 
   describe("getExportTarget", () => {
-    it.each([{}, { projectUuids: ["a"], siteUuids: ["b"] }])("requires exactly one scope: %j", async scope => {
-      await expect(service.getExportTarget(scope)).rejects.toThrow(BadRequestException);
-    });
+    it.each([{}, { polygonUuids: ["a"], projectUuids: ["b"] }, { polygonUuids: ["a"], siteUuids: ["b"] }])(
+      "requires either polygons or a project / site scope: %j",
+      async scope => {
+        await expect(service.getExportTarget(scope)).rejects.toThrow(BadRequestException);
+      }
+    );
 
     it("names a single project export after the project", async () => {
       expect(await service.getExportTarget({ projectUuids: [project.uuid] })).toEqual({
         entityName: "Export Project",
         entityType: Project.LARAVEL_TYPE
       });
+    });
+
+    it("names a project export narrowed to some of its sites after the project", async () => {
+      expect(await service.getExportTarget({ projectUuids: [project.uuid], siteUuids: [site.uuid] })).toEqual({
+        entityName: "Export Project",
+        entityType: Project.LARAVEL_TYPE
+      });
+    });
+
+    it("throws when a narrowing site is not in the project", async () => {
+      const outsideSite = await SiteFactory.create();
+      await expect(
+        service.getExportTarget({ projectUuids: [project.uuid], siteUuids: [site.uuid, outsideSite.uuid] })
+      ).rejects.toThrow(NotFoundException);
     });
 
     it("names a multi-site export by its count", async () => {

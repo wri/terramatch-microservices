@@ -101,6 +101,16 @@ export class SrpReportFullDto extends SrpReportLightDto {
     }
   }
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: "Framework key for analytics resolved from the entity, project or matching form"
+  })
+  analyticsFrameworkKey: string | null;
+
+  @ApiProperty({ nullable: true, type: String, description: "The cohort of the associated project" })
+  cohort: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   title: string | null;
 

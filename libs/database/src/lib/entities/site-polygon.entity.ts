@@ -33,10 +33,11 @@ import { IndicatorOutputTreeCoverLoss } from "./indicator-output-tree-cover-loss
 import { Literal } from "sequelize/types/utils";
 import { chainScope } from "../util/chain-scope";
 import { Subquery } from "../util/subquery.builder";
-import { statusUpdateSequelizeHook } from "../constants/status";
+import { statusChangeSequelizeHook, statusUpdateSequelizeHook } from "../constants/status";
 import { Disturbance } from "./disturbance.entity";
 import { JsonColumn } from "../decorators/json-column.decorator";
 import { InternalServerErrorException } from "@nestjs/common";
+import { sanitizePolygonName } from "../util/polygon-name";
 
 export type Indicator =
   | IndicatorOutputTreeCoverLoss
@@ -59,7 +60,7 @@ export type Indicator =
   paranoid: true,
   // TODO: once status is updated to use a state machine as in the base entity models, this
   //  afterUpdate will probably need to be removed, as it will be handled by the state machine.
-  hooks: { afterCreate: statusUpdateSequelizeHook, afterUpdate: statusUpdateSequelizeHook }
+  hooks: { afterCreate: statusUpdateSequelizeHook, afterUpdate: statusChangeSequelizeHook }
 })
 export class SitePolygon extends Model<SitePolygon> {
   static readonly LARAVEL_TYPE = "App\\Models\\V2\\Sites\\SitePolygon";
@@ -135,7 +136,12 @@ export class SitePolygon extends Model<SitePolygon> {
   declare polygon: PolygonGeometry | null;
 
   @AllowNull
-  @Column(STRING)
+  @Column({
+    type: STRING,
+    set(this: SitePolygon, value: string | null) {
+      this.setDataValue("polyName", sanitizePolygonName(value));
+    }
+  })
   declare polyName: string | null;
 
   @AllowNull

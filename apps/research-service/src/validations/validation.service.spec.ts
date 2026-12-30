@@ -365,6 +365,34 @@ describe("ValidationService", () => {
     });
   });
 
+  describe("countValidationStatuses", () => {
+    it("counts the active site polygons by validation status", async () => {
+      const row = (validationStatus: string, count: number) => ({ validationStatus, get: () => String(count) });
+      (SitePolygon.findAll as jest.Mock).mockResolvedValue([row("passed", 3), row("failed", 2)]);
+
+      const result = await service.countValidationStatuses(["polygon-1", "polygon-2"]);
+
+      expect(result).toEqual({ passed: 3, partial: 0, failed: 2 });
+      expect(SitePolygon.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            polygonUuid: { [Op.in]: ["polygon-1", "polygon-2"] },
+            isActive: true,
+            validationStatus: { [Op.ne]: null }
+          },
+          group: ["validationStatus"]
+        })
+      );
+    });
+
+    it("returns zero counts without querying when there are no polygons", async () => {
+      (SitePolygon.findAll as jest.Mock).mockClear();
+
+      expect(await service.countValidationStatuses([])).toEqual({ passed: 0, partial: 0, failed: 0 });
+      expect(SitePolygon.findAll).not.toHaveBeenCalled();
+    });
+  });
+
   describe("getSitePolygonUuids", () => {
     it("should return polygon UUIDs for a site", async () => {
       (Site.findOne as jest.Mock).mockResolvedValue({ uuid: "site-uuid" });
@@ -499,8 +527,12 @@ describe("ValidationService", () => {
       ]);
       (CriteriaSite.findAll as jest.Mock).mockResolvedValue([]);
       (CriteriaSite as jest.MockedClass<typeof CriteriaSite>).bulkCreate = jest.fn().mockResolvedValue(undefined);
-      (SitePolygon.findAll as jest.Mock).mockResolvedValue([{ id: 42, validationStatus: "passed" }]);
+      // The polygon before its validation status is recalculated, then after.
+      (SitePolygon.findAll as jest.Mock)
+        .mockResolvedValueOnce([{ id: 42, validationStatus: "partial" }])
+        .mockResolvedValue([{ id: 42, validationStatus: "passed" }]);
       (User.findByPk as jest.Mock).mockResolvedValue({
+        id: 7,
         emailAddress: "user@example.com",
         firstName: "Jane",
         lastName: "Doe"
@@ -510,7 +542,7 @@ describe("ValidationService", () => {
       await service.validatePolygonsBatch(["uuid-1"], ["SELF_INTERSECTION"]);
 
       expect(User.findByPk).toHaveBeenCalledWith(7, {
-        attributes: ["emailAddress", "firstName", "lastName"]
+        attributes: ["id", "emailAddress", "firstName", "lastName"]
       });
       expect(SitePolygon.findAll).toHaveBeenCalledWith({
         where: {
@@ -523,11 +555,14 @@ describe("ValidationService", () => {
         {
           auditableType: SitePolygon.LARAVEL_TYPE,
           auditableId: 42,
+          userId: 7,
           createdBy: "user@example.com",
           firstName: "Jane",
           lastName: "Doe",
           comment: "SELF_INTERSECTION",
           status: "passed",
+          oldStatus: "partial",
+          newStatus: "passed",
           type: POLYGON_VALIDATION_AUDIT_TYPE,
           isActive: null
         }

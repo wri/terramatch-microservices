@@ -64,6 +64,9 @@ export class AuditStatusService {
     let typeWhere: WhereOptions<AuditStatus>;
     if (typeFilter != null && typeFilter.length > 0) {
       typeWhere = { type: { [Op.in]: typeFilter } };
+      if (entities[0] instanceof SitePolygon && typeFilter.includes("comment")) {
+        typeWhere = { [Op.or]: [typeWhere, AuditStatus.STATUS_CHANGE_COMMENT_WHERE] };
+      }
     } else {
       typeWhere = {
         type: { [Op.ne]: POLYGON_VALIDATION_AUDIT_TYPE }
@@ -192,7 +195,7 @@ export class AuditStatusService {
     }
 
     data.modernAuditStatuses = data.modernAuditStatuses.filter(
-      audit => audit.type === "comment" || audit.auditableId === entity.id
+      audit => audit.type === "comment" || audit.isStatusChangeComment || audit.auditableId === entity.id
     );
     data.legacyAudits = data.legacyAudits.filter(audit => audit.auditableId === entity.id);
   }
@@ -283,7 +286,6 @@ export class AuditStatusService {
       comment?: string | null;
       status?: string | null;
       isActive?: boolean | null;
-      requestRemoved?: boolean | null;
     }
   ): Promise<AuditStatus> {
     const userId = this.entitiesService.userId;
@@ -292,7 +294,7 @@ export class AuditStatusService {
     }
 
     const user = await User.findByPk(userId, {
-      attributes: ["emailAddress", "firstName", "lastName"]
+      attributes: ["id", "emailAddress", "firstName", "lastName"]
     });
     if (user == null) {
       throw new NotFoundException("User not found");
@@ -316,20 +318,26 @@ export class AuditStatusService {
       );
     }
 
+    const syncStatus = this.shouldSyncModelStatusFromAudit(entity, attributes);
+    const previousStatus = (entity as LaravelModel & { status?: string | null }).status ?? null;
+    const isStatusChange = syncStatus && attributes.status !== previousStatus;
+
     const auditStatus = await AuditStatus.create({
       auditableType,
       auditableId,
       status: attributes.status ?? null,
+      oldStatus: isStatusChange ? previousStatus : null,
+      newStatus: isStatusChange ? attributes.status : null,
       comment: attributes.comment ?? null,
       type: attributes.type ?? null,
       isActive: attributes.type === "change-request" ? (attributes.isActive ?? null) : null,
-      requestRemoved: attributes.type === "change-request" ? (attributes.requestRemoved ?? null) : null,
+      userId: user.id,
       createdBy: user.emailAddress, // this is storing the email of the user, not the ID
       firstName: user.firstName,
       lastName: user.lastName
     } as InferCreationAttributes<AuditStatus>);
 
-    if (this.shouldSyncModelStatusFromAudit(entity, attributes)) {
+    if (syncStatus) {
       const modelClass = entity.constructor as ModelCtor<LaravelModel>;
       await modelClass.update({ status: attributes.status }, { where: { id: entity.id } });
     }

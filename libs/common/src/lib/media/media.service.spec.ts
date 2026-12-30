@@ -153,6 +153,33 @@ describe("MediaService", () => {
     });
   });
 
+  describe("getLatestEmbeddedMedia", () => {
+    it("returns the most recent media in the collection for each owner", async () => {
+      const [first, second, withoutMedia] = await UserFactory.createMany(3);
+      // Created out of date order so the result can't come from insertion order.
+      const latest = await MediaFactory.user(first).create({
+        collectionName: "profile_image",
+        createdAt: new Date("2025-01-01")
+      });
+      await MediaFactory.user(first).create({ collectionName: "profile_image", createdAt: new Date("2024-01-01") });
+      await MediaFactory.user(first).create({ collectionName: "other", createdAt: new Date("2026-01-01") });
+      const secondImage = await MediaFactory.user(second).create({ collectionName: "profile_image" });
+
+      const result = await service.getLatestEmbeddedMedia([first, second, withoutMedia], "profile_image");
+
+      expect(result.size).toBe(2);
+      expect(result.get(first.id)).toMatchObject({ uuid: latest.uuid });
+      expect(result.get(second.id)).toMatchObject({ uuid: secondImage.uuid });
+      expect(result.has(withoutMedia.id)).toBe(false);
+    });
+
+    it("does not query when there are no owners", async () => {
+      const findAll = jest.spyOn(Media, "findAll");
+      expect((await service.getLatestEmbeddedMedia([], "profile_image")).size).toBe(0);
+      expect(findAll).not.toHaveBeenCalled();
+    });
+  });
+
   describe("createMedia", () => {
     it("should throw when collection config is missing", async () => {
       await expect(service.createMedia(new Project(), "projects", creator.id, "foo", createTestFile())).rejects.toThrow(

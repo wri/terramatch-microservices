@@ -30,12 +30,17 @@ export const PLANTING_STATUSES = [
 export type EntityStatus = (typeof ENTITY_STATUSES)[number];
 export type PlantingStatus = (typeof PLANTING_STATUSES)[number];
 
-export const statusUpdateSequelizeHook = async (model: Model) => {
+const emitStatusUpdateHook = async (from: string | null, model: Model) => {
   // Processed in event.service.ts in the common lib
-  await DatabaseModule.emitModelEvent("statusUpdated", model);
+  await DatabaseModule.emitStatusUpdated(model, from);
 };
 
-const emitStatusUpdateHook = (from: string, model: Model) => statusUpdateSequelizeHook(model);
+/** For afterCreate: there is no previous status. */
+export const statusUpdateSequelizeHook = (model: Model) => emitStatusUpdateHook(null, model);
+
+/** For afterUpdate, on models that don't use a state machine for their status. */
+export const statusChangeSequelizeHook = (model: Model) =>
+  emitStatusUpdateHook(model.previous("status") ?? null, model);
 
 export const EntityStatusStates: States<Project | Site | Nursery | DisturbanceReport, EntityStatus> = {
   default: DRAFT,

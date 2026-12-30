@@ -1,16 +1,27 @@
-import { AllowNull, AutoIncrement, Column, Index, Model, PrimaryKey, Scopes, Table } from "sequelize-typescript";
+import {
+  AllowNull,
+  AutoIncrement,
+  Column,
+  ForeignKey,
+  Index,
+  Model,
+  PrimaryKey,
+  Scopes,
+  Table
+} from "sequelize-typescript";
 import {
   BIGINT,
   BOOLEAN,
   CreationOptional,
-  DATE,
   InferAttributes,
   InferCreationAttributes,
-  NOW,
+  NonAttribute,
+  Op,
   STRING,
   TEXT,
   UUID,
-  UUIDV4
+  UUIDV4,
+  WhereAttributeHash
 } from "sequelize";
 import { LaravelModel, laravelType, StatusModel } from "../types/util";
 import { MediaConfiguration } from "../constants/media-owners";
@@ -33,6 +44,8 @@ import { SrpReport } from "./srp-report.entity";
 import { removeMedia } from "../hooks/remove-media";
 
 type AuditStatusMedia = "attachments";
+
+type StatusChange = { oldStatus: string | null; newStatus: string | null };
 
 @Scopes(() => ({
   auditable: <T extends LaravelModel>(models: T | T[]) => {
@@ -73,6 +86,16 @@ export class AuditStatus extends Model<InferAttributes<AuditStatus>, InferCreati
     SrpReport.LARAVEL_TYPE
   ];
 
+  /**
+   * Polygon status changes keep the comment written with them on the same row. Rows from before that change have no
+   * newStatus, and their comment is duplicated on a "comment" row.
+   */
+  static readonly STATUS_CHANGE_COMMENT_WHERE: WhereAttributeHash<AuditStatus> = {
+    type: "status",
+    newStatus: { [Op.ne]: null },
+    comment: { [Op.ne]: "" }
+  };
+
   static for<T extends LaravelModel>(auditable: T | T[]) {
     return chainScope(this, "auditable", auditable) as typeof AuditStatus;
   }
@@ -81,7 +104,8 @@ export class AuditStatus extends Model<InferAttributes<AuditStatus>, InferCreati
     model: LaravelModel & StatusModel,
     createdBy?: number | null,
     type?: AuditStatusType | null,
-    comment?: string | null
+    comment?: string | null,
+    statusChange?: StatusChange
   ) {
     const auditableType = laravelType(model);
     if (!AuditStatus.AUDITABLE_LARAVEL_TYPES.includes(auditableType)) {
@@ -97,12 +121,15 @@ export class AuditStatus extends Model<InferAttributes<AuditStatus>, InferCreati
         ? undefined
         : await User.findOne({
             where: { id: createdBy },
-            attributes: ["emailAddress", "firstName", "lastName"]
+            attributes: ["id", "emailAddress", "firstName", "lastName"]
           });
     await AuditStatus.create({
       auditableType,
       auditableId: model.id,
       status: model.status,
+      oldStatus: statusChange?.oldStatus,
+      newStatus: statusChange?.newStatus,
+      userId: user?.id,
       createdBy: user?.emailAddress,
       firstName: user?.firstName,
       lastName: user?.lastName,
@@ -131,6 +158,11 @@ export class AuditStatus extends Model<InferAttributes<AuditStatus>, InferCreati
     }
   }
 
+  /** The in-memory equivalent of STATUS_CHANGE_COMMENT_WHERE */
+  get isStatusChangeComment(): NonAttribute<boolean> {
+    return this.type === "status" && this.newStatus != null && this.comment != null && this.comment !== "";
+  }
+
   @PrimaryKey
   @AutoIncrement
   @Column(BIGINT.UNSIGNED)
@@ -143,6 +175,16 @@ export class AuditStatus extends Model<InferAttributes<AuditStatus>, InferCreati
   @AllowNull
   @Column(STRING)
   declare status: string | null;
+
+  /** The status before the change. Only set on rows that record a status change or a validation run. */
+  @AllowNull
+  @Column(STRING)
+  declare oldStatus: string | null;
+
+  /** The status after the change. Only set on rows that record a status change or a validation run. */
+  @AllowNull
+  @Column(STRING)
+  declare newStatus: string | null;
 
   @AllowNull
   @Column(TEXT)
@@ -166,40 +208,20 @@ export class AuditStatus extends Model<InferAttributes<AuditStatus>, InferCreati
   /**
    * @deprecated
    *
-   * All records in the DB have null for this field, so it seems not to be useful.
-   */
-  @AllowNull
-  @Column(BOOLEAN)
-  declare isSubmitted: boolean | null;
-
-  /**
-   * @deprecated
-   *
    * All records in the DB have true for this field, so it seems not to be useful.
    */
   @AllowNull
   @Column({ type: BOOLEAN, defaultValue: true })
   declare isActive: boolean | null;
 
+  @AllowNull
+  @ForeignKey(() => User)
+  @Column(BIGINT.UNSIGNED)
+  declare userId: number | null;
+
   /**
-   * @deprecated
-   *
-   * All records in the DB have null for this field, so it seems not to be useful.
+   * The email address of the user, kept alongside firstName and lastName until existing rows have a userId.
    */
-  @AllowNull
-  @Column(BOOLEAN)
-  declare requestRemoved: boolean | null;
-
-  /**
-   * @deprecated
-   *
-   * Needs an investigation to see if this field is being used anywhere, but it is totally superfluous with the
-   * automatic createdAt field.
-   **/
-  @AllowNull
-  @Column({ type: DATE, defaultValue: NOW })
-  declare dateCreated: Date | null;
-
   @AllowNull
   @Column(STRING)
   declare createdBy: string | null;

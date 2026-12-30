@@ -89,10 +89,13 @@ export class OrganisationsController {
     }
 
     const dtoType = query.lightResource === true ? OrganisationLightDto : OrganisationFullDto;
+    const logos = await this.organisationsService.getLogos(organisations);
 
     return organisations.reduce(
       (document, org) => {
-        const dto = query.lightResource === true ? new OrganisationLightDto(org) : new OrganisationFullDto(org);
+        const props = { logo: logos.get(org.id) ?? null };
+        const dto =
+          query.lightResource === true ? new OrganisationLightDto(org, props) : new OrganisationFullDto(org, props);
         return document.addData(org.uuid, dto).document;
       },
       buildJsonApi(dtoType, { forceDataArray: true }).addIndex({
@@ -230,7 +233,10 @@ export class OrganisationsController {
       }
     }
 
-    return buildJsonApi(OrganisationFullDto).addData(organisation.uuid, new OrganisationFullDto(organisation));
+    return buildJsonApi(OrganisationFullDto).addData(
+      organisation.uuid,
+      await this.organisationsService.getFullDto(organisation)
+    ).document;
   }
 
   @Delete(":uuid")
@@ -269,11 +275,13 @@ export class OrganisationsController {
     const { user, organisation } = await this.organisationCreationService.createOrganisation(payload.data.attributes);
 
     const document = buildJsonApi(OrganisationLightDto);
-    const orgResource = document.addData(organisation.uuid, new OrganisationLightDto(organisation));
+    // A newly created organisation can't have a logo yet.
+    const orgResource = document.addData(organisation.uuid, new OrganisationLightDto(organisation, { logo: null }));
     if (user != null) {
+      // The user is created along with the organisation, so it can't have a profile image yet.
       const userResource = document.addData(
         user.uuid ?? "no-uuid",
-        new UserDto(user, user.frameworks ?? [], await user.myFrameworks())
+        new UserDto(user, user.frameworks ?? [], await user.myFrameworks(), null)
       );
       userResource.relateTo("org", orgResource, { meta: { userStatus: "na" } });
     }

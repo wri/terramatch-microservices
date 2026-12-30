@@ -133,11 +133,6 @@ export class UpdateAuditStatusAttributes {
   @IsBoolean()
   isActive?: boolean | null;
 
-  @ApiProperty({ required: false, nullable: true, type: Boolean })
-  @IsOptional()
-  @IsBoolean()
-  requestRemoved?: boolean | null;
-
   @ApiProperty({ required: false, type: Boolean })
   @IsOptional()
   @IsBoolean()

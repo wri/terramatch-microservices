@@ -6,6 +6,7 @@ import {
   Site,
   SrpReport
 } from "@terramatch-microservices/database/entities";
+import { formFrameworkKey } from "./form-framework-key";
 import { ExportAllOptions, FuzzySearchMatch, matchingFuzzyNames, ReportProcessor } from "./entity-processor";
 import { escapeLikeTerm, FUZZY_SEARCH_LIMIT } from "@terramatch-microservices/common/util/fuzzy-search-query.builder";
 import { EntityQueryDto } from "../dto/entity-query.dto";
@@ -138,7 +139,7 @@ export class SrpReportProcessor extends ReportProcessor<
       include: [
         {
           association: "project",
-          attributes: ["id", "uuid", "name", "country", "status"],
+          attributes: ["id", "uuid", "name", "country", "status", "cohort", "frameworkKey"],
           include: [{ association: "organisation", attributes: ["uuid", "name"] }]
         },
         { association: "task", attributes: ["uuid"] },
@@ -233,6 +234,9 @@ export class SrpReportProcessor extends ReportProcessor<
         ? null
         : ((await ProjectReport.findOne({ where: { taskId: srpReport.taskId }, attributes: ["uuid"] }))?.uuid ?? null);
     const dto = new SrpReportFullDto(srpReport, {
+      analyticsFrameworkKey:
+        srpReport.frameworkKey ?? srpReport.project?.frameworkKey ?? (await formFrameworkKey(srpReport)),
+      cohort: srpReport.project?.cohort ?? null,
       ...(await this.getFeedback(srpReport)),
       projectReportUuid,
       ...(this.entitiesService.mapMediaCollection(

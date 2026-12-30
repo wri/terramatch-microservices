@@ -12,3 +12,5 @@ export { backfillCriteriaSiteExtraInfoCamelCase } from "./2026-07-20-backfillCri
 export { backfillSitePolygonCentroids } from "./2026-11-11-backfillSitePolygonCentroids";
 export { BATCH_PPC_PROJECT_NAMES, rerunTreeCoverLossForProjects } from "./2026-08-12-rerunTreeCoverLossForProjects";
 export { removeDuplicateCriteriaSite } from "./2026-11-09-removeDuplicateCriteriaSite";
+export { repairPolygonNameEncoding } from "./2026-12-15-repairPolygonNameEncoding";
+export { sanitizePolygonNames } from "./2026-12-17-sanitizePolygonNames";

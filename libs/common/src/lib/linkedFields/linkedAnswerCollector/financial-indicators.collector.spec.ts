@@ -232,4 +232,93 @@ describe("FinancialIndicatorCollector", () => {
       });
     });
   });
+
+  describe("per-question collections", () => {
+    it("collects only the collections each question owns", async () => {
+      collector.addField(getRelation("org-financial-indicators-profit-analysis"), "organisations", "profit");
+      collector.addField(getRelation("org-financial-indicators-budget-analysis"), "organisations", "budget");
+
+      const org = await OrganisationFactory.create();
+      const revenue = await FinancialIndicatorFactory.org(org).create({ collection: "revenue" });
+      const budget = await FinancialIndicatorFactory.org(org).create({ collection: "budget" });
+      await FinancialIndicatorFactory.org(org).create({ collection: "current-ratio" });
+
+      const answers: Record<string, { uuid: string }[]> = {};
+      await harness.collector.collect(answers, { organisations: org });
+      expect(answers.profit.map(({ uuid }) => uuid)).toEqual([revenue.uuid]);
+      expect(answers.budget.map(({ uuid }) => uuid)).toEqual([budget.uuid]);
+    });
+
+    it("throws for a linked field with an unknown collection", () => {
+      expect(() =>
+        collector.addField(
+          { ...getRelation("org-financial-indicators-budget-analysis"), collection: "unknown" },
+          "organisations",
+          "one"
+        )
+      ).toThrow("Invalid financial indicators collection: unknown");
+    });
+
+    it("only removes rows in the question's own collections", async () => {
+      const org = await OrganisationFactory.create();
+      const report = await FinancialReportFactory.org(org).create();
+      const budget = await FinancialIndicatorFactory.report(report).create({ collection: "budget" });
+      const ratio = await FinancialIndicatorFactory.report(report).create({ collection: "current-ratio" });
+
+      await collector.syncRelation(report, getRelation("fin-rep-financial-indicators-budget-analysis"), [], false);
+
+      await budget.reload({ paranoid: false });
+      await ratio.reload({ paranoid: false });
+      expect(budget.deletedAt).not.toBeNull();
+      expect(ratio.deletedAt).toBeNull();
+    });
+
+    it("updates its own collections without overwriting other questions' data", async () => {
+      const org = await OrganisationFactory.create();
+      const report = await FinancialReportFactory.org(org).create();
+      const revenue = await FinancialIndicatorFactory.report(report).create({ collection: "revenue", year: 2024 });
+      const expenses = await FinancialIndicatorFactory.report(report).create({ collection: "expenses", year: 2024 });
+      const budget = await FinancialIndicatorFactory.report(report).create({
+        collection: "budget",
+        year: 2024,
+        amount: 50
+      });
+
+      await collector.syncRelation(
+        report,
+        getRelation("fin-rep-financial-indicators-profit-analysis"),
+        [
+          { uuid: revenue.uuid, collection: "revenue", amount: 300, year: 2024 },
+          { collection: "profit", amount: 100, year: 2024 },
+          { collection: "budget", amount: 999, year: 2024 }
+        ],
+        false
+      );
+
+      await Promise.all([revenue, expenses, budget].map(indicator => indicator.reload({ paranoid: false })));
+      expect(revenue).toMatchObject({ amount: 300, deletedAt: null });
+      expect(expenses.deletedAt).not.toBeNull();
+      expect(budget).toMatchObject({ amount: 50, deletedAt: null });
+      const indicators = await FinancialIndicator.financialReport(report.id).findAll();
+      expect(indicators.map(({ collection }) => collection).sort()).toEqual(["budget", "profit", "revenue"]);
+    });
+
+    it("removes the question's rows when every answer has an invalid collection", async () => {
+      const org = await OrganisationFactory.create();
+      const exchangeRate = await FinancialIndicatorFactory.org(org).create({ collection: "exchange-rate" });
+      const documentation = await FinancialIndicatorFactory.org(org).create({ collection: "description-documents" });
+
+      await collector.syncRelation(
+        org,
+        getRelation("org-financial-indicators-exchange-rate"),
+        [{ collection: "description-documents", year: 2024 }],
+        false
+      );
+
+      await exchangeRate.reload({ paranoid: false });
+      await documentation.reload({ paranoid: false });
+      expect(exchangeRate.deletedAt).not.toBeNull();
+      expect(documentation.deletedAt).toBeNull();
+    });
+  });
 });

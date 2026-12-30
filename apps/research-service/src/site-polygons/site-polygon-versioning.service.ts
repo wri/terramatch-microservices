@@ -1,13 +1,16 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from "@nestjs/common";
 import {
   AnrPlotGeometry,
+  AuditStatus,
   SitePolygon,
   PolygonUpdates,
   PolygonGeometry,
   SitePolygonAttributeValue,
-  Disturbance
+  Disturbance,
+  User
 } from "@terramatch-microservices/database/entities";
-import { Op, Transaction } from "sequelize";
+import { CreationAttributes, Op, Transaction } from "sequelize";
+import { uniq } from "lodash";
 import { v4 as uuidv4 } from "uuid";
 import { EventService } from "@terramatch-microservices/common/events/event.service";
 import { buildPolygonVersionChangedParams } from "@terramatch-microservices/common/analytics/polygon-version-changed";
@@ -114,6 +117,7 @@ export class SitePolygonVersioningService {
 
     const newVersions = await SitePolygon.bulkCreate(versionRecords as SitePolygon[], { transaction });
 
+    await this.auditStatusChanges(entries, newVersions, transaction);
     await this.copyAttributeValues(entries, newVersions, transaction);
     await this.copyAnrPlots(entries, newVersions, transaction);
 
@@ -147,6 +151,47 @@ export class SitePolygonVersioningService {
 
     return newVersions;
   }
+  /**
+   * Editing a polygon can reset its review status (approved polygons go back to pending approval, for instance). New
+   * versions are bulk created, so the status change isn't audited by the model hooks.
+   */
+  private async auditStatusChanges(
+    entries: VersionCreateEntry[],
+    newVersions: SitePolygon[],
+    transaction: Transaction
+  ) {
+    const changes = entries
+      .map(({ basePolygon, userId }, index) => ({ basePolygon, userId, newVersion: newVersions[index] }))
+      .filter(({ basePolygon, newVersion }) => newVersion.status !== basePolygon.status);
+    if (changes.length === 0) return;
+
+    const users = await User.findAll({
+      where: { id: { [Op.in]: uniq(changes.map(({ userId }) => userId)) } },
+      attributes: ["id", "emailAddress", "firstName", "lastName"],
+      transaction
+    });
+    const usersById = new Map(users.map(user => [user.id, user]));
+
+    await AuditStatus.bulkCreate(
+      changes.map(({ basePolygon, userId, newVersion }) => {
+        const user = usersById.get(userId);
+        return {
+          auditableType: SitePolygon.LARAVEL_TYPE,
+          auditableId: newVersion.id,
+          type: "status",
+          status: newVersion.status,
+          oldStatus: basePolygon.status,
+          newStatus: newVersion.status,
+          userId: user?.id ?? null,
+          createdBy: user?.emailAddress ?? null,
+          firstName: user?.firstName ?? null,
+          lastName: user?.lastName ?? null
+        } as CreationAttributes<AuditStatus>;
+      }),
+      { transaction }
+    );
+  }
+
   private async copyAttributeValues(
     entries: VersionCreateEntry[],
     newVersions: SitePolygon[],

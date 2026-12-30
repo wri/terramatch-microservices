@@ -142,7 +142,7 @@ export class WeeklyPolygonUpdateEmail extends EmailSender<WeeklyPolygonUpdateEma
             )
             .join("")}</tbody></table>`;
 
-    const link = `${emailService.frontEndUrl}/terrafund/programmeOverview/${project.id}`;
+    const link = `${emailService.frontEndUrl}/project/${project.uuid}`;
 
     const i18nReplacements: Dictionary<string> = {
       "{projectName}": project.name ?? "",

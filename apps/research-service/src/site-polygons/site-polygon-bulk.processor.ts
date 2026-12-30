@@ -50,6 +50,7 @@ export type BulkAttributeUpdateJobData = {
   userId: number;
   sitePolygonUuids: string[];
   attributeChanges: SitePolygonBulkAttributeChangesDto;
+  fromSelection?: boolean;
 };
 
 type SitePolygonBulkJobData = BulkDeleteJobData | BulkStatusUpdateJobData | BulkAttributeUpdateJobData;
@@ -148,7 +149,7 @@ export class SitePolygonBulkProcessor extends DelayedJobWorker<SitePolygonBulkJo
     } else if (job.name === BULK_STATUS_UPDATE) {
       return await this.updateStatus(job.data as BulkStatusUpdateJobData);
     } else if (job.name === BULK_ATTRIBUTE_UPDATE) {
-      return await this.updateAttributes(job.data as BulkAttributeUpdateJobData);
+      return await this.updateAttributes(job as Job<BulkAttributeUpdateJobData>);
     } else {
       throw new InternalServerErrorException(`Unsupported job name: ${job.name}`);
     }
@@ -187,19 +188,25 @@ export class SitePolygonBulkProcessor extends DelayedJobWorker<SitePolygonBulkJo
     };
   }
 
-  private async updateAttributes({
-    userId,
-    sitePolygonUuids,
-    attributeChanges
-  }: BulkAttributeUpdateJobData): Promise<DelayedJobResult> {
+  private async updateAttributes(job: Job<BulkAttributeUpdateJobData>): Promise<DelayedJobResult> {
+    const { userId, sitePolygonUuids, attributeChanges, fromSelection } = job.data;
     const newVersions = await this.sitePolygonBulkUpdateService.updateAttributes(
       sitePolygonUuids,
       attributeChanges,
-      userId
+      userId,
+      processed => this.updateJobProgress(job, { processedContent: processed })
     );
+    if (fromSelection !== true) {
+      return {
+        processedContent: newVersions.length,
+        payload: await this.sitePolygonsService.buildLightDocument(newVersions)
+      };
+    }
+
     return {
       processedContent: newVersions.length,
-      payload: await this.sitePolygonsService.buildLightDocument(newVersions)
+      progressMessage: `${newVersions.length} updated`,
+      payload: buildJsonApi(SitePolygonLightDto, { forceDataArray: true })
     };
   }
 }

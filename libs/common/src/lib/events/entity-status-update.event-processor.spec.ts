@@ -46,6 +46,7 @@ import {
   ReportStatus,
   DRAFT
 } from "@terramatch-microservices/database/constants/status";
+import { StatusUpdateModel } from "@terramatch-microservices/database/types/util";
 import { mockUserContext } from "../util/testing";
 import { getLinkedFieldConfig } from "../linkedFields";
 import { FormSubmissionFeedbackEmail } from "../email/form-submission-feedback.email";
@@ -131,15 +132,27 @@ describe("EntityStatusUpdate EventProcessor", () => {
 
     const feedback = faker.lorem.sentence();
     const project = await ProjectFactory.create({ status: APPROVED, feedback });
-    await new EntityStatusUpdate(eventService, project).handle();
+    await new EntityStatusUpdate(eventService, project, PENDING_APPROVAL).handle();
 
     const auditStatus = await AuditStatus.for(project).findOne({ order: [["createdAt", "DESC"]] });
     expect(auditStatus).toMatchObject({
+      userId: user.id,
+      oldStatus: PENDING_APPROVAL,
+      newStatus: APPROVED,
       createdBy: user.emailAddress,
       firstName: user.firstName,
       lastName: user.lastName,
       comment: `Approved: ${feedback}`
     });
+  });
+
+  it("should not add a default comment to polygon audit statuses", async () => {
+    mockUserContext();
+    const sitePolygon = await SitePolygonFactory.create({ status: APPROVED });
+    await new EntityStatusUpdate(eventService, sitePolygon as StatusUpdateModel, PENDING_APPROVAL).handle();
+
+    const auditStatus = await AuditStatus.for(sitePolygon).findOne({ order: [["createdAt", "DESC"]] });
+    expect(auditStatus).toMatchObject({ comment: null, oldStatus: PENDING_APPROVAL, newStatus: APPROVED });
   });
 
   it("should create a needs more information audit status", async () => {
@@ -328,6 +341,30 @@ describe("EntityStatusUpdate EventProcessor", () => {
       expect(siteReport.status).toBe(APPROVED);
     });
 
+    it("records the admin's decision on the change request", async () => {
+      const user = await UserFactory.create();
+      mockUserContext({ userId: user.id });
+
+      for (const [baseStatus, status] of [
+        [APPROVED, INFORMATION_REQUIRED],
+        [APPROVED, APPROVED]
+      ]) {
+        const project = await ProjectFactory.create({ status: baseStatus });
+        const updateRequest = await UpdateRequestFactory.project(project).create({ status });
+        updateRequest.feedback = "Looks good";
+        await new EntityStatusUpdate(eventService, updateRequest, PENDING_APPROVAL).handle();
+
+        const audits = await AuditStatus.for(project).findAll({ where: { type: "change-request-updated" } });
+        expect(audits).toHaveLength(1);
+        expect(audits[0]).toMatchObject({
+          userId: user.id,
+          comment: "Looks good",
+          oldStatus: PENDING_APPROVAL,
+          newStatus: status
+        });
+      }
+    });
+
     it("sends status update email and checks status", async () => {
       const { id: taskId } = await TaskFactory.create({ status: PENDING_APPROVAL });
       const siteReport = await SiteReportFactory.create({ status: PENDING_APPROVAL, taskId });
@@ -426,7 +463,8 @@ describe("EntityStatusUpdate EventProcessor", () => {
 
       await new EntityStatusUpdate(eventService, submission).handle();
       expect(eventService.entitiesQueue.add).toHaveBeenCalledWith("createProjectForApplication", {
-        applicationId: submission.applicationId
+        applicationId: submission.applicationId,
+        userId: user.id
       });
     });
 
@@ -443,7 +481,8 @@ describe("EntityStatusUpdate EventProcessor", () => {
 
       await new EntityStatusUpdate(eventService, submission).handle();
       expect(eventService.entitiesQueue.add).toHaveBeenCalledWith("createProjectForApplication", {
-        applicationId: submission.applicationId
+        applicationId: submission.applicationId,
+        userId: user.id
       });
     });
 

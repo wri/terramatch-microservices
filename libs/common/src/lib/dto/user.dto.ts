@@ -4,6 +4,7 @@ import { JsonApiDto } from "../decorators";
 import { populateDto } from "./json-api-attributes";
 import { Framework, Project, User } from "@terramatch-microservices/database/entities";
 import { HybridSupportDto } from "./hybrid-support.dto";
+import { EmbeddedMediaDto } from "./media.dto";
 
 class UserFramework {
   @ApiProperty({ example: "TerraFund Non-Profits" })
@@ -32,6 +33,7 @@ export class UserDto {
     user: User,
     directFrameworks: Framework[],
     frameworks: Framework[],
+    profileImage: EmbeddedMediaDto | null,
     monitoringPartnerProjects: UserMonitoringPartnerProjectLightDto[] = []
   ) {
     populateDto<UserDto, Omit<User, "uuid" | "frameworks">>(this, user, {
@@ -45,6 +47,7 @@ export class UserDto {
         .filter(({ slug }) => slug != null)
         .map(({ name, slug }) => ({ name, slug })) as UserFramework[],
       monitoringPartnerProjects,
+      profileImage,
       canLogIn: user.password != null
     });
   }
@@ -106,6 +109,9 @@ export class UserDto {
 
   @ApiProperty({ type: () => UserMonitoringPartnerProjectLightDto, isArray: true })
   monitoringPartnerProjects: UserMonitoringPartnerProjectLightDto[];
+
+  @ApiProperty({ type: () => EmbeddedMediaDto, nullable: true })
+  profileImage: EmbeddedMediaDto | null;
 
   @ApiProperty({ type: Boolean })
   canLogIn: boolean;

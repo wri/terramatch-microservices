@@ -1,3 +1,4 @@
+import { emailCampaign, emailLink, trackBodyLinks } from "./email-tracking";
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import * as nodemailer from "nodemailer";
 import { ConfigService } from "@nestjs/config";
@@ -91,6 +92,12 @@ export class EmailService {
   ) {
     if (!this.hasSubject(i18nKeys)) throw new InternalServerErrorException("Email subject is required");
 
+    const campaign = emailCampaign(i18nKeys.body ?? i18nKeys.subject ?? i18nKeys.subjectKey);
+    const replacements = { ...i18nReplacements };
+    for (const key of ["{callbackUrl}", "{reportUrl}"]) {
+      if (replacements[key] != null) replacements[key] = emailLink(replacements[key], this.frontEndUrl, campaign);
+    }
+
     const subjectKey = this.getPropertyKey("subject", i18nKeys);
     const titleKey = this.getPropertyKey("title", i18nKeys);
     const ctaKey = this.getPropertyKey("cta", i18nKeys);
@@ -100,7 +107,7 @@ export class EmailService {
       [titleKey]: title,
       [ctaKey]: cta,
       ...translated
-    } = await this.localizationService.translateKeys(i18nKeys, locale, i18nReplacements ?? {});
+    } = await this.localizationService.translateKeys(i18nKeys, locale, replacements);
 
     const data: Dictionary<string | null | undefined | number> = {
       appFrontEnd: this.frontEndUrl,
@@ -112,10 +119,11 @@ export class EmailService {
       cta,
       ...(additionalValues ?? {})
     };
-    if (isString(data["link"]) && data["link"].substring(0, 4).toLowerCase() !== "http") {
-      // If we're given a link that's pointing to a raw path, assume it should be prepended with
-      // the configured app FE base URL.
-      data["link"] = `${this.frontEndUrl}${data["link"]}`;
+    if (isString(data["body"])) {
+      data["body"] = trackBodyLinks(data["body"], this.frontEndUrl, campaign);
+    }
+    if (isString(data["link"])) {
+      data["link"] = emailLink(data["link"], this.frontEndUrl, campaign);
     }
 
     body ??= this.templateService.render(EMAIL_TEMPLATE, data);

@@ -3,6 +3,7 @@ import { EmailSender } from "./email-sender";
 import { EmailService } from "./email.service";
 import { AdminReminderEmailData } from "./email.processor";
 import { FinancialReport, User } from "@terramatch-microservices/database/entities";
+import { getViewLinkPath } from "@terramatch-microservices/database/constants/entities";
 import { Dictionary, groupBy, isEmpty } from "lodash";
 import { TMLogger } from "../util/tm-logger";
 import { ValidLocale } from "@terramatch-microservices/database/constants/locale";
@@ -51,7 +52,7 @@ export class AdminFinancialReportReminderEmail extends EmailSender<AdminReminder
 
     const baseUrl = emailService.frontEndUrl;
     const orgUuid = report.organisation.uuid;
-    const callbackUrl = `${baseUrl}/organization/${orgUuid}?tab=financial_information`;
+    const reportUrl = `${baseUrl}${getViewLinkPath(report)}`;
     const myOrgLink = `${baseUrl}/organisation/${orgUuid}`;
     const dueAt = report.dueAt != null ? this.formatDate(report.dueAt) : "";
 
@@ -65,7 +66,7 @@ export class AdminFinancialReportReminderEmail extends EmailSender<AdminReminder
       "{entityModelName}": report.organisationName ?? "",
       "{dueAt}": dueAt,
       "{callbackUrl}": myOrgLink,
-      "{reportUrl}": callbackUrl
+      "{reportUrl}": reportUrl
     };
 
     await Promise.all(
@@ -74,7 +75,7 @@ export class AdminFinancialReportReminderEmail extends EmailSender<AdminReminder
           localeUsers.map(({ emailAddress }) => emailAddress),
           locale as ValidLocale,
           i18nKeys,
-          { i18nReplacements }
+          { i18nReplacements, additionalValues: { link: reportUrl } }
         )
       )
     );

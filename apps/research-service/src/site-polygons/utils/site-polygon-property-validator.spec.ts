@@ -388,7 +388,7 @@ describe("SitePolygonPropertyValidator", () => {
       const result = validateSitePolygonProperties(properties);
 
       expect(result).toEqual({
-        polyName: 123,
+        polyName: "123",
         siteUuid: true,
         plantStart: new Date(2023),
         practice: null,

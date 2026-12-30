@@ -4,12 +4,30 @@ import * as shapefile from "shapefile";
 import AdmZip = require("adm-zip");
 import * as toGeoJSON from "@tmcw/togeojson";
 import { DOMParser } from "@xmldom/xmldom";
+import { isUtf8 } from "buffer";
 import {
   assertGeometryUploadFileSize,
   assertShapefileProjection,
   validateParsedGeometryCollection
 } from "./geometry-upload-validation.util";
 import "multer";
+
+const FALLBACK_DBF_ENCODING = "windows-1252";
+// Byte position of the .dbf header length; the record text starts right after the header.
+export const DBF_HEADER_LENGTH_OFFSET = 8;
+
+const getCpgEncoding = (cpgContent: string | null) => {
+  if (cpgContent == null) return null;
+  try {
+    return new TextDecoder(cpgContent.trim()).encoding;
+  } catch {
+    return null;
+  }
+};
+
+const getDbfEncoding = (cpgContent: string | null, dbfBuffer: Buffer) =>
+  getCpgEncoding(cpgContent) ??
+  (isUtf8(dbfBuffer.subarray(dbfBuffer.readUInt16LE(DBF_HEADER_LENGTH_OFFSET))) ? "utf-8" : FALLBACK_DBF_ENCODING);
 
 @Injectable()
 export class GeometryFileProcessingService {
@@ -105,6 +123,7 @@ export class GeometryFileProcessingService {
       const shpEntry = zipEntries.find(entry => entry.entryName.toLowerCase().endsWith(".shp"));
       const dbfEntry = zipEntries.find(entry => entry.entryName.toLowerCase().endsWith(".dbf"));
       const prjEntry = zipEntries.find(entry => entry.entryName.toLowerCase().endsWith(".prj"));
+      const cpgEntry = zipEntries.find(entry => entry.entryName.toLowerCase().endsWith(".cpg"));
 
       if (shpEntry == null) {
         throw new BadRequestException("ZIP file must contain a .shp file");
@@ -120,7 +139,9 @@ export class GeometryFileProcessingService {
       const shpBuffer = shpEntry.getData();
       const dbfBuffer = dbfEntry.getData();
 
-      const source = await shapefile.open(shpBuffer, dbfBuffer);
+      const encoding = getDbfEncoding(cpgEntry?.getData().toString("utf-8") ?? null, dbfBuffer);
+
+      const source = await shapefile.open(shpBuffer, dbfBuffer, { encoding });
       const features: Feature[] = [];
 
       let result = await source.read();

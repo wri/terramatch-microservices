@@ -1048,7 +1048,9 @@ export class ProjectProcessor extends EntityProcessor<
 
     const userId = this.entitiesService.userId;
     const user =
-      userId != null ? await User.findByPk(userId, { attributes: ["emailAddress", "firstName", "lastName"] }) : null;
+      userId != null
+        ? await User.findByPk(userId, { attributes: ["id", "emailAddress", "firstName", "lastName"] })
+        : null;
 
     const auditRows: Array<Partial<AuditStatus>> = [];
 
@@ -1058,25 +1060,32 @@ export class ProjectProcessor extends EntityProcessor<
       auditRows.push({
         auditableType: Project.LARAVEL_TYPE,
         auditableId: project.id,
+        userId: user?.id ?? null,
         createdBy: user?.emailAddress ?? null,
         firstName: user?.firstName ?? null,
         lastName: user?.lastName ?? null,
         comment: handoffComment,
         status: project.polygonDataSubmission,
+        oldStatus: prevSubmission,
+        newStatus: project.polygonDataSubmission,
         type: POLYGON_DATA_SUBMISSION_AUDIT_TYPE,
         isActive: null
       });
       commentHasBeenSaved = true;
     }
     if (baselineChanged) {
+      const baselineStatus = project.readyForBaseline === true ? "yes" : "no";
       auditRows.push({
         auditableType: Project.LARAVEL_TYPE,
         auditableId: project.id,
+        userId: user?.id ?? null,
         createdBy: user?.emailAddress ?? null,
         firstName: user?.firstName ?? null,
         lastName: user?.lastName ?? null,
         comment: handoffComment,
-        status: project.readyForBaseline === true ? "yes" : "no",
+        status: baselineStatus,
+        oldStatus: prevBaseline == null ? null : prevBaseline ? "yes" : "no",
+        newStatus: baselineStatus,
         type: READY_FOR_BASELINE_AUDIT_TYPE,
         isActive: null
       });
@@ -1086,11 +1095,14 @@ export class ProjectProcessor extends EntityProcessor<
       auditRows.push({
         auditableType: Project.LARAVEL_TYPE,
         auditableId: project.id,
+        userId: user?.id ?? null,
         createdBy: user?.emailAddress ?? null,
         firstName: user?.firstName ?? null,
         lastName: user?.lastName ?? null,
         comment: handoffComment,
         status: project[field],
+        oldStatus: prevQaStatuses[field],
+        newStatus: project[field],
         type: PROJECT_QA_STATUS_FIELD_AUDIT_TYPE[field],
         isActive: null
       });
@@ -1122,6 +1134,7 @@ export class ProjectProcessor extends EntityProcessor<
       auditRows.push({
         auditableType: Project.LARAVEL_TYPE,
         auditableId: project.id,
+        userId: user?.id ?? null,
         createdBy: user?.emailAddress ?? null,
         firstName: user?.firstName ?? null,
         lastName: user?.lastName ?? null,

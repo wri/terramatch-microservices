@@ -20,6 +20,7 @@ import { MediaQueryDto } from "../dto/media-query.dto";
 import { MediaMapEntryDto } from "../dto/media-map-index.dto";
 import { EntitiesService } from "../entities.service";
 import { DocumentBuilder, getDtoType, getStableRequestQuery } from "@terramatch-microservices/common/util";
+import { uniq } from "lodash";
 import { col, fn, Includeable, Op, Sequelize, WhereOptions } from "sequelize";
 import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
 import { Literal } from "sequelize/types/utils";
@@ -44,6 +45,30 @@ const scopeWhere = (models: QueryModelType[]): WhereOptions<Media> => ({
     modelId: { [Op.in]: model.subquery }
   }))
 });
+
+const getSiteUuidByMediaId = async (medias: Media[]) => {
+  const idsOf = (laravelType: string) =>
+    uniq(medias.filter(({ modelType }) => modelType === laravelType).map(({ modelId }) => modelId));
+  const siteReportIds = idsOf(SiteReport.LARAVEL_TYPE);
+  const siteReports =
+    siteReportIds.length === 0
+      ? []
+      : await SiteReport.findAll({ where: { id: siteReportIds }, attributes: ["id", "siteId"] });
+  const siteIdBySiteReportId = new Map(siteReports.map(({ id, siteId }) => [id, siteId]));
+
+  const siteIds = uniq([...idsOf(Site.LARAVEL_TYPE), ...siteIdBySiteReportId.values()]);
+  const sites = siteIds.length === 0 ? [] : await Site.findAll({ where: { id: siteIds }, attributes: ["id", "uuid"] });
+  const siteUuidBySiteId = new Map(sites.map(({ id, uuid }) => [id, uuid]));
+
+  const siteUuidByMediaId = new Map<number, string>();
+  for (const { id, modelType, modelId } of medias) {
+    if (modelType !== Site.LARAVEL_TYPE && modelType !== SiteReport.LARAVEL_TYPE) continue;
+    const siteId = modelType === Site.LARAVEL_TYPE ? modelId : siteIdBySiteReportId.get(modelId);
+    const siteUuid = siteId == null ? undefined : siteUuidBySiteId.get(siteId);
+    if (siteUuid != null) siteUuidByMediaId.set(id, siteUuid);
+  }
+  return siteUuidByMediaId;
+};
 
 export class MediaProcessor extends AssociationProcessor<Media, MediaDto> {
   readonly DTO = MediaDto;
@@ -280,16 +305,20 @@ export class MediaProcessor extends AssociationProcessor<Media, MediaDto> {
         "fileName",
         "lat",
         "lng",
+        "modelType",
+        "modelId",
         "generatedConversions",
         "customProperties",
         "createdAt"
       ]
     });
 
+    const siteUuidByMediaId = await getSiteUuidByMediaId(medias);
     return medias.map(
       media =>
         new MediaMapEntryDto(media, {
-          thumbUrl: this.entitiesService.thumbnailUrl(media)
+          thumbUrl: this.entitiesService.thumbnailUrl(media),
+          siteUuid: siteUuidByMediaId.get(media.id) ?? null
         })
     );
   }

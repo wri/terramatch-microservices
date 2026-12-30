@@ -23,6 +23,13 @@ export class MediaMapEntryDto {
   @ApiProperty({ nullable: true, type: String, description: "Null if the thumbnail conversion was not generated." })
   thumbUrl: string | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: "UUID of the site the media belongs to, directly or through a site report. Null for other owners."
+  })
+  siteUuid: string | null;
+
   @ApiProperty()
   createdAt: Date;
 }

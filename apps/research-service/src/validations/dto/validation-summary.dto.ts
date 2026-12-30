@@ -21,6 +21,21 @@ export class ValidationSummaryDto {
   validatedPolygons: number;
 
   @ApiProperty({
+    description: "Number of validated polygons that passed"
+  })
+  passedPolygons: number;
+
+  @ApiProperty({
+    description: "Number of validated polygons that partially passed"
+  })
+  partialPolygons: number;
+
+  @ApiProperty({
+    description: "Number of validated polygons that failed"
+  })
+  failedPolygons: number;
+
+  @ApiProperty({
     description: "When the validation was completed"
   })
   completedAt: Date;

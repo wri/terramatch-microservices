@@ -185,6 +185,60 @@ describe("MediaProcessor", () => {
       });
     });
 
+    it("sets siteUuid for site and site report media, and null for other owners", async () => {
+      const project = await ProjectFactory.create();
+      const [site, otherSite] = await SiteFactory.createMany(2, { projectId: project.id });
+      const siteReport = await SiteReportFactory.create({ siteId: otherSite.id });
+      const nursery = await NurseryFactory.create({ projectId: project.id });
+      const siteMedia = await MediaFactory.site(site).create({ lat: 1, lng: 1 });
+      const siteReportMedia = await MediaFactory.siteReport(siteReport).create({ lat: 1, lng: 1 });
+      const projectMedia = await MediaFactory.project(project).create({ lat: 1, lng: 1 });
+      const projectReportMedia = await MediaFactory.projectReport(
+        await ProjectReportFactory.create({ projectId: project.id })
+      ).create({ lat: 1, lng: 1 });
+      const nurseryMedia = await MediaFactory.nursery(nursery).create({ lat: 1, lng: 1 });
+
+      processor = service.createAssociationProcessor("projects", project.uuid, "media") as MediaProcessor;
+      const siteUuidByMedia = new Map((await processor.getMapIndex()).map(({ uuid, siteUuid }) => [uuid, siteUuid]));
+
+      expect(siteUuidByMedia.get(siteMedia.uuid)).toBe(site.uuid);
+      expect(siteUuidByMedia.get(siteReportMedia.uuid)).toBe(otherSite.uuid);
+      expect(siteUuidByMedia.get(projectMedia.uuid)).toBeNull();
+      expect(siteUuidByMedia.get(projectReportMedia.uuid)).toBeNull();
+      expect(siteUuidByMedia.get(nurseryMedia.uuid)).toBeNull();
+    });
+
+    it("keeps siteUuid null for other owners that share an id with a site report", async () => {
+      const project = await ProjectFactory.create();
+      const site = await SiteFactory.create({ projectId: project.id });
+      const { id: lastSiteReportId } = await SiteReportFactory.create({ siteId: site.id });
+      const { id: lastNurseryId } = await NurseryFactory.create({ projectId: project.id });
+      const sharedId = Math.max(lastSiteReportId, lastNurseryId) + 1;
+      const siteReport = await SiteReportFactory.create({ id: sharedId, siteId: site.id });
+      const nursery = await NurseryFactory.create({ id: sharedId, projectId: project.id });
+      const siteReportMedia = await MediaFactory.siteReport(siteReport).create({ lat: 1, lng: 1 });
+      const nurseryMedia = await MediaFactory.nursery(nursery).create({ lat: 1, lng: 1 });
+
+      processor = service.createAssociationProcessor("projects", project.uuid, "media") as MediaProcessor;
+      const siteUuidByMedia = new Map((await processor.getMapIndex()).map(({ uuid, siteUuid }) => [uuid, siteUuid]));
+
+      expect(siteUuidByMedia.get(siteReportMedia.uuid)).toBe(site.uuid);
+      expect(siteUuidByMedia.get(nurseryMedia.uuid)).toBeNull();
+    });
+
+    it("sets the site's uuid on every media of a site scope", async () => {
+      const site = await SiteFactory.create();
+      const siteReport = await SiteReportFactory.create({ siteId: site.id });
+      await MediaFactory.site(site).create({ lat: 1, lng: 1 });
+      await MediaFactory.siteReport(siteReport).create({ lat: 1, lng: 1 });
+
+      processor = service.createAssociationProcessor("sites", site.uuid, "media") as MediaProcessor;
+      const entries = await processor.getMapIndex();
+
+      expect(entries).toHaveLength(2);
+      expect(entries.every(({ siteUuid }) => siteUuid === site.uuid)).toBe(true);
+    });
+
     it("sets thumbUrl from the entities service thumbnail url", async () => {
       const site = await SiteFactory.create();
       const media = await MediaFactory.site(site).create({ lat: 1, lng: 1 });

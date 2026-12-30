@@ -42,7 +42,6 @@ import {
   POLYGON_INFORMATION_REQUIRED,
   POLYGON_PENDING_APPROVAL,
   isPassingPolygonValidationStatus,
-  POLYGON_VALIDATION_PASSING_STATUSES,
   VALIDATION_TYPES
 } from "@terramatch-microservices/database/constants";
 import { Subquery } from "@terramatch-microservices/database/util/subquery.builder";
@@ -78,8 +77,7 @@ const isEligibleForStatus = (status: PolygonStatus, { status: currentStatus, val
   if (status === POLYGON_APPROVED) return isPassingPolygonValidationStatus(validationStatus);
   if (status === POLYGON_PENDING_APPROVAL) {
     return (
-      (currentStatus === POLYGON_DRAFT || currentStatus === POLYGON_INFORMATION_REQUIRED) &&
-      isPassingPolygonValidationStatus(validationStatus)
+      (currentStatus === POLYGON_DRAFT || currentStatus === POLYGON_INFORMATION_REQUIRED) && validationStatus != null
     );
   }
   return true;
@@ -730,8 +728,8 @@ export class SitePolygonsService {
       status === POLYGON_APPROVED
         ? "Site polygons must have a Passed or Partially Passed validation result before they can be approved. " +
             `Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
-        : "Site polygons must be Draft or Information Required with a Passed or Partially Passed validation " +
-            `result before they can be submitted. Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
+        : "Site polygons must be Draft or Information Required and have a validation result before they can be " +
+            `submitted. Ineligible UUIDs: ${ineligibleUuids.join(", ")}`
     );
   }
 
@@ -796,7 +794,7 @@ export class SitePolygonsService {
         polygonUuid: { [Op.in]: polygonUuids },
         isActive: true,
         status: POLYGON_DRAFT,
-        validationStatus: { [Op.in]: [...POLYGON_VALIDATION_PASSING_STATUSES] }
+        validationStatus: { [Op.ne]: null }
       }
     });
     if (sitePolygons.length === 0) return 0;

@@ -31,7 +31,7 @@ import {
   User
 } from "@terramatch-microservices/database/entities";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { IndicatorSlug, POLYGON_VALIDATION_PASSING_STATUSES } from "@terramatch-microservices/database/constants";
+import { IndicatorSlug } from "@terramatch-microservices/database/constants";
 import { IndicatorHectaresDto, IndicatorTreeCountDto, IndicatorTreeCoverLossDto } from "./dto/indicators.dto";
 import { IndicatorDto, SitePolygonFullDto, SitePolygonLightDto } from "./dto/site-polygon.dto";
 import { LandscapeSlug } from "@terramatch-microservices/database/types/landscapeGeometry";
@@ -1573,6 +1573,25 @@ describe("SitePolygonsService", () => {
       }
     );
 
+    it.each(["passed", "partial", "failed"] as const)(
+      "should allow submitting a polygon with %s validation",
+      async validationStatus => {
+        const sitePolygon = await SitePolygonFactory.create({ status: "draft", validationStatus });
+
+        await expect(
+          service.assertStatusUpdateAllowed("pending-approval", [sitePolygon.uuid])
+        ).resolves.toBeUndefined();
+      }
+    );
+
+    it("should reject submitting a polygon that was never validated", async () => {
+      const sitePolygon = await SitePolygonFactory.create({ status: "draft", validationStatus: null });
+
+      await expect(service.assertStatusUpdateAllowed("pending-approval", [sitePolygon.uuid])).rejects.toThrow(
+        BadRequestException
+      );
+    });
+
     it("should reject a submission for an ineligible polygon", async () => {
       const sitePolygon = await SitePolygonFactory.create({ status: "approved" });
 
@@ -1607,17 +1626,24 @@ describe("SitePolygonsService", () => {
       ).toEqual([passed, partial]);
     });
 
-    it("keeps only Draft or Information Required polygons with a passing validation for submission", async () => {
-      const [draft, informationRequired, approved, failedDraft] = await Promise.all([
+    it("keeps only validated Draft or Information Required polygons for submission", async () => {
+      const [draft, informationRequired, approved, failedDraft, notCheckedDraft] = await Promise.all([
         SitePolygonFactory.build({ status: "draft", validationStatus: "passed" }),
         SitePolygonFactory.build({ status: "information-required", validationStatus: "partial" }),
         SitePolygonFactory.build({ status: "approved", validationStatus: "passed" }),
-        SitePolygonFactory.build({ status: "draft", validationStatus: "failed" })
+        SitePolygonFactory.build({ status: "draft", validationStatus: "failed" }),
+        SitePolygonFactory.build({ status: "draft", validationStatus: null })
       ]);
 
       expect(
-        service.filterEligibleForStatus("pending-approval", [draft, informationRequired, approved, failedDraft])
-      ).toEqual([draft, informationRequired]);
+        service.filterEligibleForStatus("pending-approval", [
+          draft,
+          informationRequired,
+          approved,
+          failedDraft,
+          notCheckedDraft
+        ])
+      ).toEqual([draft, informationRequired, failedDraft]);
     });
 
     it("keeps every polygon for statuses without eligibility rules", async () => {
@@ -1758,18 +1784,23 @@ describe("SitePolygonsService", () => {
       expect(updateSpy).not.toHaveBeenCalled();
     });
 
-    it("should reject submission for a polygon that failed validation", async () => {
-      const data = [{ type: "sitePolygons", id: "polygon-1" }];
-      const status = "pending-approval";
-      const user = { id: 1 } as User;
+    it("should submit a polygon that failed validation and audit the status change", async () => {
+      const sitePolygon = await SitePolygonFactory.create({ status: "draft", validationStatus: "failed" });
 
-      jest
-        .spyOn(SitePolygon, "findAll")
-        .mockResolvedValue([{ id: 1, uuid: "polygon-1", status: "draft", validationStatus: "failed" } as SitePolygon]);
-      const updateSpy = jest.spyOn(SitePolygon, "update").mockResolvedValue([0]);
+      await service.updateBulkStatus(
+        "pending-approval",
+        [{ type: "sitePolygons", id: sitePolygon.uuid }],
+        "please review",
+        null
+      );
 
-      await expect(service.updateBulkStatus(status, data, null, user)).rejects.toThrow(BadRequestException);
-      expect(updateSpy).not.toHaveBeenCalled();
+      await sitePolygon.reload();
+      expect(sitePolygon.status).toBe("pending-approval");
+      expect(sitePolygon.validationStatus).toBe("failed");
+      const audit = await AuditStatus.findOne({
+        where: { auditableId: sitePolygon.id, auditableType: SitePolygon.LARAVEL_TYPE, type: "status" }
+      });
+      expect(audit).toMatchObject({ oldStatus: "draft", newStatus: "pending-approval", comment: "please review" });
     });
 
     it("should reject submission for a polygon that is already approved even if validation passed", async () => {
@@ -2106,7 +2137,7 @@ describe("SitePolygonsService", () => {
       expect(validationQueue.add).not.toHaveBeenCalled();
     });
 
-    it("returns 0 when no draft passed/partial polygons are found", async () => {
+    it("returns 0 when no validated draft polygons are found", async () => {
       jest.spyOn(SitePolygon, "findAll").mockResolvedValue([]);
       const updateSpy = jest.spyOn(SitePolygon, "update");
 
@@ -2117,7 +2148,7 @@ describe("SitePolygonsService", () => {
       expect(validationQueue.add).not.toHaveBeenCalled();
     });
 
-    it("promotes draft polygons with passed or partial validationStatus and writes audits", async () => {
+    it("promotes validated draft polygons and writes audits", async () => {
       const eligible = [
         { id: 1, uuid: "sp-1", polygonUuid: "geom-1", status: "draft", validationStatus: "passed" },
         { id: 2, uuid: "sp-2", polygonUuid: "geom-2", status: "draft", validationStatus: "partial" }
@@ -2133,7 +2164,7 @@ describe("SitePolygonsService", () => {
           polygonUuid: { [Op.in]: ["geom-1", "geom-2"] },
           isActive: true,
           status: "draft",
-          validationStatus: { [Op.in]: [...POLYGON_VALIDATION_PASSING_STATUSES] }
+          validationStatus: { [Op.ne]: null }
         }
       });
       expect(SitePolygon.update).toHaveBeenCalledWith(
@@ -2157,6 +2188,28 @@ describe("SitePolygonsService", () => {
       );
       expect(validationQueue.add).not.toHaveBeenCalled();
       expect(promoted).toBe(2);
+    });
+
+    it("promotes every validated draft, including failed ones, and leaves unvalidated drafts alone", async () => {
+      const [passed, partial, failed, notChecked, approved] = await Promise.all([
+        SitePolygonFactory.create({ status: "draft", validationStatus: "passed" }),
+        SitePolygonFactory.create({ status: "draft", validationStatus: "partial" }),
+        SitePolygonFactory.create({ status: "draft", validationStatus: "failed" }),
+        SitePolygonFactory.create({ status: "draft", validationStatus: null }),
+        SitePolygonFactory.create({ status: "approved", validationStatus: "failed" })
+      ]);
+      const all = [passed, partial, failed, notChecked, approved];
+
+      expect(await service.promoteEligibleGhPolygons(all.map(({ polygonUuid }) => polygonUuid as string))).toBe(3);
+
+      await Promise.all(all.map(sitePolygon => sitePolygon.reload()));
+      expect(all.map(({ status }) => status)).toEqual([
+        "pending-approval",
+        "pending-approval",
+        "pending-approval",
+        "draft",
+        "approved"
+      ]);
     });
   });
 

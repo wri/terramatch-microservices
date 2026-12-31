@@ -65,3 +65,4 @@ export { splitFinancialIndicatorQuestions } from "./2026-12-15-splitFinancialInd
 export { migrateAuditStatusStatusAndType } from "./2026-12-18-migrateAuditStatusStatusAndType";
 export { backfillAuditStatusUserId } from "./2026-12-18-backfillAuditStatusUserId";
 export { backfillAuditStatusCreators } from "./2026-12-22-backfillAuditStatusCreators";
+export { cleanupHbfPracticeAndLandUse } from "./2026-12-29-cleanupHbfPracticeAndLandUse";
